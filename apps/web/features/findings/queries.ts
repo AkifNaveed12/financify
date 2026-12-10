@@ -11,3 +11,7 @@ export function useFindings(params: FindingListParams) {
     placeholderData: (prev) => prev,
   });
 }
+
+export function useFinding(id: string) {
+  return useQuery({ queryKey: ["findings", "detail", id], queryFn: ({ signal }) => api.finding(id, signal) });
+}

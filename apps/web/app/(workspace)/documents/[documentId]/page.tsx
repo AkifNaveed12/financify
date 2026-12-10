@@ -1,5 +1,6 @@
-import { PlannedScreen } from "@/components/feedback/planned-screen";
+import { DocumentDetailScreen } from "@/features/documents/document-detail-screen";
 
-export default function DocumentPage() {
-  return <PlannedScreen title="Document" description="Extracted fields and their source locations." phase={2} endpoints={["GET /api/v1/documents/{document_id}"]} />;
+export default async function DocumentPage({ params }: PageProps<"/documents/[documentId]">) {
+  const { documentId } = await params;
+  return <DocumentDetailScreen documentId={documentId} />;
 }

@@ -1,5 +1,6 @@
-import { PlannedScreen } from "@/components/feedback/planned-screen";
+import { InvoiceDetailScreen } from "@/features/invoices/invoice-detail-screen";
 
-export default function InvoicePage() {
-  return <PlannedScreen title="Invoice" description="Line items, payments and credit notes for one invoice." phase={2} endpoints={["GET /api/v1/invoices/{invoice_id}"]} />;
+export default async function InvoicePage({ params }: PageProps<"/invoices/[invoiceId]">) {
+  const { invoiceId } = await params;
+  return <InvoiceDetailScreen invoiceId={invoiceId} />;
 }

@@ -11,3 +11,7 @@ export function useReports(params: ReportListParams) {
     placeholderData: (prev) => prev,
   });
 }
+
+export function useReport(id: string) {
+  return useQuery({ queryKey: ["reports", "detail", id], queryFn: ({ signal }) => api.report(id, signal) });
+}

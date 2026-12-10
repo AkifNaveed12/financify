@@ -11,3 +11,7 @@ export function useDocuments(params: DocumentListParams) {
     placeholderData: (prev) => prev,
   });
 }
+
+export function useDocument(id: string) {
+  return useQuery({ queryKey: ["documents", "detail", id], queryFn: ({ signal }) => api.document(id, signal) });
+}

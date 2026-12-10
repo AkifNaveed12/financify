@@ -1,3 +1,7 @@
+import logging
+import threading
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -8,10 +12,35 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import RequestIdMiddleware, setup_logging
 
 
+def _warm() -> None:
+    """Pay cold-start costs (heavy imports, model, rule catalog) before the first upload."""
+    try:
+        import pandas  # noqa: F401
+        import pdfplumber  # noqa: F401
+        from sqlalchemy.orm import Session
+
+        from app.db.session import get_engine
+        from app.services.ml import _load
+        from app.services.pipeline import _sync_rule_catalog
+        _load()
+        if get_settings().database_url:
+            with Session(get_engine()) as db:
+                _sync_rule_catalog(db)
+                db.commit()
+    except Exception:  # warm-up is best effort; requests still do the work if it fails
+        logging.getLogger("app").warning("warmup_failed", exc_info=True)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    threading.Thread(target=_warm, daemon=True).start()
+    yield
+
+
 def create_app() -> FastAPI:
     s = get_settings()
     setup_logging(s.log_level)
-    app = FastAPI(title="Hisaab Guard API", version=s.app_version,
+    app = FastAPI(lifespan=_lifespan, title="Hisaab Guard API", version=s.app_version,
                   description="AI-assisted financial review. Not an FBR product; findings are "
                               "review signals, not legal or fraud determinations.")
     app.add_middleware(RequestIdMiddleware)

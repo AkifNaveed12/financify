@@ -10,6 +10,7 @@ import json
 import logging
 from collections import defaultdict
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 
 from sqlalchemy import select
@@ -60,6 +61,7 @@ def month_features(invoices: list[dict], credits: list[dict]) -> dict[str, float
     }
 
 
+@lru_cache(maxsize=1)  # artifact is immutable for the life of the process
 def _load():
     if not MODEL_PATH.exists():
         return None, None

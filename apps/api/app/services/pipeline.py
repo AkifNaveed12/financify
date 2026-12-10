@@ -51,26 +51,32 @@ _RULE_IDS: dict[str, uuid.UUID] = {}
 
 
 def _sync_rule_catalog(db: Session) -> dict[str, uuid.UUID]:
+    """Ensure every catalog rule/version row exists, with one round trip when nothing is new."""
     if len(_RULE_IDS) == len(CATALOG):  # catalog is static per deploy; ids never change
         return _RULE_IDS
+    rows = db.execute(select(m.Rule.rule_code, m.Rule.id, m.RuleVersion.version, m.RuleVersion.id)
+                      .outerjoin(m.RuleVersion, m.RuleVersion.rule_id == m.Rule.id)
+                      .where(m.Rule.rule_code.in_(list(CATALOG)))).all()
+    rule_ids = {code: rid for code, rid, _, _ in rows}
+    ver_ids = {(code, ver): vid for code, _, ver, vid in rows if vid}
     ids: dict[str, uuid.UUID] = {}
     for rd in CATALOG.values():
-        rule = db.scalar(select(m.Rule).where(m.Rule.rule_code == rd.rule_id))
-        if rule is None:
-            rule = m.Rule(rule_code=rd.rule_id, category=rd.category, name=rd.name,
-                          description=rd.description)
+        if rd.rule_id not in rule_ids:
+            rule = m.Rule(id=uuid.uuid4(), rule_code=rd.rule_id, category=rd.category,
+                          name=rd.name, description=rd.description)
             db.add(rule)
-            db.flush()
-        rv = db.scalar(select(m.RuleVersion).where(m.RuleVersion.rule_id == rule.id,
-                                                   m.RuleVersion.version == rd.version))
-        if rv is None:
-            rv = m.RuleVersion(rule_id=rule.id, version=rd.version,
+            rule_ids[rd.rule_id] = rule.id
+        vid = ver_ids.get((rd.rule_id, rd.version))
+        if vid is None:
+            rv = m.RuleVersion(id=uuid.uuid4(), rule_id=rule_ids[rd.rule_id], version=rd.version,
                                implementation_ref=f"app.services.rules:{rd.rule_id}",
                                configuration={"severity": rd.severity,
                                               "tolerance": "0.01 ROUND_HALF_UP exact"})
+            db.flush()  # rules before versions (FK); only on first deploy of a new rule
             db.add(rv)
-            db.flush()
-        ids[rd.rule_id] = rv.id
+            vid = rv.id
+        ids[rd.rule_id] = vid
+    db.flush()
     _RULE_IDS.update(ids)
     return ids
 

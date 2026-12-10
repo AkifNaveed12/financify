@@ -10,7 +10,6 @@ import { useDocuments } from "@/features/documents/queries";
 import { useFindings } from "@/features/findings/queries";
 import { useReports } from "@/features/reports/queries";
 import { useBusinessContext } from "@/hooks/use-business-context";
-import { formatDate } from "@/lib/format/date";
 import { documentTypeLabel, findingCategory, processingStatus, severity } from "@/lib/status";
 import { RecentPanel } from "./recent-panel";
 
@@ -93,9 +92,7 @@ export function OverviewScreen() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body font-medium text-ink">{r.business.name}</p>
                   <p className="mt-0.5 text-caption text-ink-muted">
-                    {r.period.start_date || r.period.end_date
-                      ? `${formatDate(r.period.start_date) ?? "—"} – ${formatDate(r.period.end_date) ?? "—"}`
-                      : "Period not stated"}
+                    <TimestampDisplay value={r.created_at} />
                   </p>
                 </div>
                 <StatusBadge view={processingStatus(r.status)} />

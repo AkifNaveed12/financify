@@ -15,7 +15,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useDocuments } from "@/features/documents/queries";
 import { RecentPanel } from "@/features/overview/recent-panel";
 import { useReports } from "@/features/reports/queries";
-import { formatDate } from "@/lib/format/date";
 import { processingStatus } from "@/lib/status";
 import { useBusiness } from "./queries";
 
@@ -60,7 +59,6 @@ export function BusinessDetailScreen({ businessId }: { businessId: string }) {
               items={[
                 { label: "Sector", value: b.sector },
                 { label: "Reporting currency", value: b.currency ? <span className="identifier">{b.currency}</span> : null },
-                { label: "External reference", value: b.external_reference ? <Identifier value={b.external_reference} /> : null },
                 { label: "Business ID", value: <Identifier value={b.business_id} className="text-caption" /> },
                 { label: "Added", value: <TimestampDisplay value={b.created_at} /> },
                 { label: "Last updated", value: <TimestampDisplay value={b.updated_at} /> },
@@ -86,9 +84,7 @@ export function BusinessDetailScreen({ businessId }: { businessId: string }) {
             renderRow={(r) => (
               <Link href={scoped(`/reports/${r.report_id}`)} className="flex items-center gap-4 px-5 py-4 hover:bg-surface-subtle/60">
                 <p className="min-w-0 flex-1 text-body text-ink">
-                  {r.period.start_date || r.period.end_date
-                    ? `${formatDate(r.period.start_date) ?? "—"} – ${formatDate(r.period.end_date) ?? "—"}`
-                    : "Period not stated"}
+                  <TimestampDisplay value={r.created_at} />
                 </p>
                 <StatusBadge view={processingStatus(r.status)} />
               </Link>

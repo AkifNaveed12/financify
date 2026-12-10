@@ -13,8 +13,8 @@ export function uploadRules(meta: MetaResponse | undefined) {
   );
   return {
     extensions,
-    maxBytes: (meta?.max_file_size_mb ?? DEFAULT_MAX_MB) * 1_000_000,
-    maxMb: meta?.max_file_size_mb ?? DEFAULT_MAX_MB,
+    maxBytes: meta?.max_file_size_bytes ?? DEFAULT_MAX_MB * 1_000_000,
+    maxMb: Math.round(((meta?.max_file_size_bytes ?? DEFAULT_MAX_MB * 1_000_000) / 1_000_000) * 10) / 10,
     maxFiles: meta?.max_files_per_upload ?? DEFAULT_MAX_FILES,
   };
 }

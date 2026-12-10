@@ -91,7 +91,7 @@ export const severity = (v: string | null | undefined) => lookup(SEVERITY, v);
 export const findingCategory = (v: string | null | undefined) => lookup(CATEGORY, v);
 export const findingSource = (v: string | null | undefined) => lookup(SOURCE, v);
 
-const DOC_TYPE: Record<string, string> = { invoice: "Invoice", credit_note: "Credit note", unknown: "Unclassified" };
+const DOC_TYPE: Record<string, string> = { invoice: "Invoice", credit_note: "Credit note", spreadsheet: "Spreadsheet", unknown: "Unclassified" };
 export const documentTypeLabel = (v: string | null | undefined) => (v ? (DOC_TYPE[v] ?? humanize(v)) : null);
 
 /** Category groups for the findings queue tabs (FRONTEND_DESIGN.md §6.6). */

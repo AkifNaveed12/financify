@@ -12,12 +12,13 @@ import { api } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import { businessKeys } from "./queries";
 
-type Errors = Partial<Record<"name" | "currency", string>>;
+type Errors = Partial<Record<"name" | "sector" | "currency", string>>;
 
 export function validateBusiness(input: BusinessCreate): Errors {
   const errors: Errors = {};
   if (!input.name.trim()) errors.name = "Enter the business name.";
   else if (input.name.trim().length > 200) errors.name = "Use 200 characters or fewer.";
+  if (input.sector && input.sector.length > 50) errors.sector = "Use 50 characters or fewer.";
   if (input.currency && !/^[A-Z]{3}$/.test(input.currency)) errors.currency = "Use a 3-letter ISO code, for example PKR.";
   return errors;
 }
@@ -47,7 +48,7 @@ export function CreateBusinessDialog({ onCreated }: { onCreated?: (b: Business) 
     const input: BusinessCreate = {
       name: String(form.get("name") ?? "").trim(),
       sector: String(form.get("sector") ?? "").trim() || null,
-      currency: String(form.get("currency") ?? "").trim().toUpperCase() || null,
+      currency: String(form.get("currency") ?? "").trim().toUpperCase() || undefined,
     };
     const found = validateBusiness(input);
     setErrors(found);
@@ -82,10 +83,10 @@ export function CreateBusinessDialog({ onCreated }: { onCreated?: (b: Business) 
             <Field id="business-name" label="Business name" error={errors.name}>
               <Input id="business-name" name="name" autoComplete="organization" required aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? "business-name-error" : undefined} />
             </Field>
-            <Field id="business-sector" label="Sector" optional>
+            <Field id="business-sector" label="Sector" optional error={errors.sector}>
               <Input id="business-sector" name="sector" placeholder="For example, Retail" />
             </Field>
-            <Field id="business-currency" label="Reporting currency" optional error={errors.currency} hint="3-letter ISO code">
+            <Field id="business-currency" label="Reporting currency" optional error={errors.currency} hint="3-letter ISO code. Defaults to PKR.">
               <Input
                 id="business-currency"
                 name="currency"

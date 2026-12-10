@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type * as React from "react";
 import { TimestampDisplay, DateDisplay } from "@/components/data/date-display";
 import { DefinitionList } from "@/components/data/definition-list";
 import { Identifier } from "@/components/data/identifier";
@@ -13,14 +14,15 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Section } from "@/components/layout/section";
 import { buttonVariants } from "@/components/ui/button";
 import { useBusinessContext } from "@/hooks/use-business-context";
-import type { FindingDetail } from "@/lib/api/contract";
+import type { FindingDetail, RegulatorySource, ReviewEvent } from "@/lib/api/contract";
 import { findingCategory, findingSource, findingStatus, severity } from "@/lib/status";
 import { useFinding } from "./queries";
 import { ReviewPanel } from "./review-panel";
 
 const ACTION_LABEL: Record<string, string> = { mark_reviewed: "Marked reviewed", accept: "Accepted", dismiss: "Dismissed", resolve: "Resolved" };
 
-const show = (v: unknown) => (v == null ? null : typeof v === "object" ? <pre className="identifier whitespace-pre-wrap text-caption">{JSON.stringify(v, null, 2)}</pre> : String(v));
+const show = (v: unknown): React.ReactNode =>
+  v == null ? null : typeof v === "object" ? <pre className="identifier whitespace-pre-wrap text-caption">{JSON.stringify(v, null, 2)}</pre> : String(v);
 
 export function FindingDetailScreen({ findingId }: { findingId: string }) {
   const query = useFinding(findingId);
@@ -91,13 +93,19 @@ export function FindingDetailScreen({ findingId }: { findingId: string }) {
                 />
               </Section>
               <Section title="Review history" bodyClassName="p-0">
-                {f.review_history?.length ? (
+                {(f.review_history as ReviewEvent[] | undefined)?.length ? (
                   <ol className="divide-y divide-line">
-                    {f.review_history.map((r) => (
+                    {(f.review_history as ReviewEvent[]).map((r) => (
                       <li key={r.review_event_id} className="px-5 py-3">
-                        <p className="text-body font-medium text-ink">{ACTION_LABEL[r.action] ?? r.action}</p>
+                        <p className="text-body font-medium text-ink">
+                          {ACTION_LABEL[r.action] ?? r.action}
+                          {r.prior_status && r.new_status && r.prior_status !== r.new_status ? (
+                            <span className="ml-2 font-normal text-ink-muted">
+                              {findingStatus(r.prior_status)?.label} → {findingStatus(r.new_status)?.label}
+                            </span>
+                          ) : null}
+                        </p>
                         <p className="text-caption text-ink-muted">
-                          {r.actor ? `${r.actor} · ` : ""}
                           <TimestampDisplay value={r.created_at} />
                         </p>
                         {r.reason ? <p className="mt-1 text-body text-ink-secondary">Reason: {r.reason}</p> : null}
@@ -117,55 +125,68 @@ export function FindingDetailScreen({ findingId }: { findingId: string }) {
   );
 }
 
+const humanize = (k: string) => k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+const entries = (o: Record<string, unknown> | null | undefined) => (o ? Object.entries(o).filter(([, v]) => v != null) : []);
+
+/** Generic label/value rendering for the untyped calculation, inputs and model payloads. */
+function Values({ data }: { data: Record<string, unknown> | null | undefined }) {
+  const items = entries(data);
+  if (!items.length) return null;
+  return <DefinitionList columns={2} items={items.map(([k, v]) => ({ label: humanize(k), value: show(v) }))} />;
+}
+
 function AnomalySection({ f }: { f: FindingDetail }) {
   if (f.category !== "statistical_anomaly") return null;
   return (
     <Section title="Statistical pattern" description="An unusual pattern is a prompt to check, not evidence of wrongdoing">
       <div className="flex flex-col gap-4">
         <DefinitionList
-          columns={3}
+          columns={2}
           items={[
-            { label: f.score_type ? `Score (${f.score_type.replace(/_/g, " ")})` : "Anomaly score", value: f.anomaly_score != null ? <span className="identifier">{String(f.anomaly_score)}</span> : null },
-            { label: "Rank in batch", value: f.anomaly_rank ?? null },
-            { label: "Model", value: f.model ? <Identifier value={`${f.model.name} ${f.model.version}`} /> : null },
+            {
+              label: f.score_type ? `Score (${f.score_type.replace(/_/g, " ")})` : "Anomaly score",
+              value: f.anomaly_score != null ? <span className="identifier">{String(f.anomaly_score)}</span> : null,
+            },
+            { label: "Model run", value: f.model_run_id ? <Identifier value={f.model_run_id} /> : null },
           ]}
         />
         <p className="text-caption text-ink-muted">Scores rank records against this batch. They are not probabilities of fraud or error.</p>
-        {f.feature_evidence?.length ? (
-          <ul className="divide-y divide-line rounded-control border border-line">
-            {f.feature_evidence.map((e) => (
-              <li key={e.feature} className="flex items-center justify-between gap-4 px-4 py-2.5 text-body">
-                <span className="text-ink-secondary">{e.feature.replace(/_/g, " ")}</span>
-                <span className="identifier text-ink">
-                  {e.value ?? "—"}
-                  {e.reference ? <span className="ml-2 text-ink-muted">vs {e.reference}</span> : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        <Values data={f.model_details} />
       </div>
     </Section>
   );
 }
 
 function Evidence({ f }: { f: FindingDetail }) {
-  const calc = f.calculation_details && Object.keys(f.calculation_details).length ? f.calculation_details : null;
-  if (!calc && !f.evidence?.length) return null;
+  const hasCalc = entries(f.calculation).length > 0;
+  const hasInputs = entries(f.inputs).length > 0;
+  if (!hasCalc && !hasInputs && !f.evidence?.length && !f.rule_description) return null;
   return (
     <Section title="Evidence">
-      <div className="flex flex-col gap-4">
-        {calc ? (
-          <DefinitionList columns={2} items={Object.entries(calc).map(([k, v]) => ({ label: k.replace(/_/g, " "), value: show(v) }))} />
+      <div className="flex flex-col gap-5">
+        {f.rule_description ? <p className="text-body text-ink-secondary">{f.rule_description}</p> : null}
+        {hasCalc ? (
+          <div>
+            <p className="mb-2 text-label font-medium text-ink">Calculation</p>
+            <Values data={f.calculation} />
+          </div>
+        ) : null}
+        {hasInputs ? (
+          <div>
+            <p className="mb-2 text-label font-medium text-ink">Inputs</p>
+            <Values data={f.inputs} />
+          </div>
         ) : null}
         {f.evidence?.length ? (
           <ul className="flex flex-col gap-3">
             {f.evidence.map((e, i) => (
               <li key={i} className="rounded-control border border-line p-3">
                 <p className="text-label font-medium text-ink">
-                  {(e.field_name ?? e.evidence_type ?? "Evidence").replace(/_/g, " ")}
+                  {humanize(e.field_name ?? "source")}
                   <span className="ml-2 font-normal text-ink-muted">
-                    {[e.source_page != null && `Page ${e.source_page}`, e.source_sheet && `Sheet ${e.source_sheet}`, e.source_row != null && `Row ${e.source_row}`].filter(Boolean).join(" · ")}
+                    {[e.source_page != null && `Page ${e.source_page}`, e.source_sheet && `Sheet ${e.source_sheet}`, e.source_row != null && `Row ${e.source_row}`]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </p>
                 {e.source_text ? <p className="identifier mt-1 text-caption text-ink-secondary">{e.source_text}</p> : null}
@@ -179,26 +200,27 @@ function Evidence({ f }: { f: FindingDetail }) {
 }
 
 function Regulatory({ f }: { f: FindingDetail }) {
-  if (f.category !== "regulatory_finding" && !f.regulatory_sources?.length) return null;
+  const sources = (f.explanation?.regulatory_sources ?? []) as RegulatorySource[];
+  if (f.category !== "regulatory_finding" && !sources.length) return null;
   const established = f.regulatory_support_status === "established";
   return (
     <Section title="Regulatory sources">
-      {!f.regulatory_sources?.length || !established ? (
+      {!sources.length || !established ? (
         <InlineAlert tone="info" title="Regulatory support not established">
           No verified source supports a regulatory conclusion for this finding. Treat it as an internal consistency issue.
         </InlineAlert>
       ) : null}
-      {f.regulatory_sources?.length ? (
+      {sources.length ? (
         <ul className="mt-4 flex flex-col gap-3">
-          {f.regulatory_sources.map((s) => (
-            <li key={s.source_id} className="rounded-control border border-line p-3">
+          {sources.map((s, i) => (
+            <li key={s.source_id ?? i} className="rounded-control border border-line p-3">
               <p className="text-body font-medium text-ink">
                 {s.source_url ? (
                   <a href={s.source_url} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">
-                    {s.title}
+                    {s.title ?? s.source_url}
                   </a>
                 ) : (
-                  s.title
+                  (s.title ?? "Untitled source")
                 )}
               </p>
               <p className="text-caption text-ink-muted">
@@ -221,8 +243,13 @@ function Regulatory({ f }: { f: FindingDetail }) {
 
 function Explanation({ f }: { f: FindingDetail }) {
   const ex = f.explanation;
-  if (!ex) return null;
-  const summary = Array.isArray(ex.evidence_summary) ? ex.evidence_summary : ex.evidence_summary ? [ex.evidence_summary] : [];
+  if (!ex) {
+    return f.explanation_status && f.explanation_status !== "not_requested" ? (
+      <Section title="Explanation">
+        <p className="text-body text-ink-muted">Explanation status: {f.explanation_status.replace(/_/g, " ")}.</p>
+      </Section>
+    ) : null;
+  }
   return (
     <Section title="Explanation" description="Written by an AI model from the evidence above. Check it against the source documents.">
       {ex.status !== "completed" || !ex.explanation ? (
@@ -230,22 +257,27 @@ function Explanation({ f }: { f: FindingDetail }) {
       ) : (
         <div className="flex flex-col gap-3 text-body text-ink">
           <p className="whitespace-pre-line">{ex.explanation}</p>
-          {summary.length ? (
-            <ul className="ml-4 list-disc text-ink-secondary">
-              {summary.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          ) : null}
+          {ex.evidence_summary ? <p className="whitespace-pre-line text-ink-secondary">{ex.evidence_summary}</p> : null}
           {ex.recommended_checks?.length ? (
             <div>
               <p className="text-label font-medium text-ink">Recommended checks</p>
               <ul className="ml-4 mt-1 list-disc text-ink-secondary">
-                {ex.recommended_checks.map((s) => (
-                  <li key={s}>{s}</li>
+                {ex.recommended_checks.map((c) => (
+                  <li key={c}>{c}</li>
                 ))}
               </ul>
             </div>
+          ) : null}
+          {ex.model ? (
+            <p className="text-caption text-ink-muted">
+              Model <span className="identifier">{[ex.provider, ex.model].filter(Boolean).join(" / ")}</span>
+              {ex.generated_at ? (
+                <>
+                  {" · "}
+                  <TimestampDisplay value={ex.generated_at} />
+                </>
+              ) : null}
+            </p>
           ) : null}
         </div>
       )}

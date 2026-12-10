@@ -20,7 +20,7 @@ describe("upload pre-checks", () => {
   });
 
   it("uses limits reported by /meta", () => {
-    const custom = uploadRules({ supported_extensions: ["csv"], max_file_size_mb: 1, max_files_per_upload: 3 });
+    const custom = uploadRules({ supported_extensions: ["csv"], max_file_size_bytes: 1_000_000, max_files_per_upload: 3 });
     expect(custom.maxFiles).toBe(3);
     expect(checkFile(file("a.pdf", 10), custom)).toMatch(/Unsupported/);
     expect(checkFile(file("a.csv", 2_000_000), custom)).toMatch(/1 MB/);

@@ -59,7 +59,6 @@ export function InvoiceDetailScreen({ invoiceId }: { invoiceId: string }) {
                   <DefinitionList
                     items={[
                       { label: "Invoice date", value: <DateDisplay value={inv.invoice_date} /> },
-                      { label: "Due date", value: <DateDisplay value={inv.due_date} /> },
                       { label: "Supplier", value: inv.supplier_name },
                       { label: "Customer", value: inv.customer_name },
                       { label: "Currency", value: <span className="identifier">{inv.currency}</span> },
@@ -86,7 +85,7 @@ export function InvoiceDetailScreen({ invoiceId }: { invoiceId: string }) {
                 </Section>
               </div>
               <Section title="Line items" bodyClassName="p-0">
-                {inv.line_items.length ? (
+                {inv.line_items?.length ? (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
@@ -122,18 +121,12 @@ export function InvoiceDetailScreen({ invoiceId }: { invoiceId: string }) {
                 )}
               </Section>
               <div className="grid gap-6 lg:grid-cols-2">
-                <Section title="Payments" bodyClassName="p-0">
-                  {inv.payments?.length ? (
+                <Section title="Payment references" description="Amount paid in total is shown under Amounts" bodyClassName="p-0">
+                  {inv.payment_references?.length ? (
                     <ul className="divide-y divide-line">
-                      {inv.payments.map((p, i) => (
-                        <li key={`${p.reference}-${i}`} className="flex items-center justify-between gap-4 px-5 py-3">
-                          <div>
-                            <Identifier value={p.reference} />
-                            <p className="text-caption text-ink-muted">
-                              <DateDisplay value={p.date} />
-                            </p>
-                          </div>
-                          {m(p.amount)}
+                      {inv.payment_references.map((ref) => (
+                        <li key={ref} className="px-5 py-3">
+                          <Identifier value={ref} />
                         </li>
                       ))}
                     </ul>
@@ -146,8 +139,16 @@ export function InvoiceDetailScreen({ invoiceId }: { invoiceId: string }) {
                     <ul className="divide-y divide-line">
                       {inv.credit_notes.map((c) => (
                         <li key={c.credit_note_id} className="flex items-center justify-between gap-4 px-5 py-3">
-                          <Identifier value={c.credit_note_number} />
-                          {m(c.total)}
+                          <div className="min-w-0">
+                            <Link href={withBusiness(`/documents/${c.document_id}`)} className="hover:underline">
+                              <Identifier value={c.credit_note_number ?? "Unnumbered credit note"} />
+                            </Link>
+                            <p className="flex items-center gap-2 text-caption text-ink-muted">
+                              <DateDisplay value={c.issue_date} />
+                              <StatusBadge view={processingStatus(c.linkage_status)} icon={false} />
+                            </p>
+                          </div>
+                          <Money amount={c.total_amount} currency={c.currency} />
                         </li>
                       ))}
                     </ul>

@@ -10,6 +10,7 @@ import { Section } from "@/components/layout/section";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiBaseUrl } from "@/lib/api/client";
+import { formatBytes } from "@/lib/format/bytes";
 import type { StatusView } from "@/lib/status";
 import { useHealth, useMeta, useReady } from "./queries";
 
@@ -99,7 +100,9 @@ export function SettingsScreen() {
               items={[
                 { label: "API version", value: m?.api_version ? <Identifier value={m.api_version} /> : null },
                 { label: "Supported file types", value: m?.supported_extensions?.length ? m.supported_extensions.join(", ") : null },
-                { label: "Maximum file size", value: m?.max_file_size_mb != null ? `${m.max_file_size_mb} MB` : null },
+                { label: "Maximum file size", value: formatBytes(m?.max_file_size_bytes) },
+                { label: "Processing", value: m?.processing ? m.processing.replace(/^\w/, (c) => c.toUpperCase()) : null },
+                { label: "Mode", value: m?.mode ?? null },
                 { label: "Maximum files per upload", value: m?.max_files_per_upload ?? null },
                 { label: "Supported currencies", value: m?.supported_currencies?.length ? m.supported_currencies.join(", ") : null },
               ]}
@@ -120,6 +123,8 @@ export function SettingsScreen() {
                 { label: "Regulatory source retrieval", value: <StatusBadge view={capability(m?.capabilities?.rag)} icon={false} /> },
                 { label: "PDF export", value: <StatusBadge view={capability(m?.capabilities?.pdf_export)} icon={false} /> },
                 { label: "Urdu explanations", value: <StatusBadge view={capability(m?.capabilities?.urdu_explanations)} icon={false} /> },
+                { label: "AI explanations", value: <StatusBadge view={capability(m?.capabilities?.llm_explanations)} icon={false} /> },
+                { label: "Statistical anomaly model", value: <StatusBadge view={capability(m?.capabilities?.statistical_anomalies)} icon={false} /> },
               ]}
             />
           )}

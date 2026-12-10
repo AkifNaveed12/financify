@@ -4,7 +4,6 @@ import Link from "next/link";
 import { DefinitionList } from "@/components/data/definition-list";
 import { TimestampDisplay } from "@/components/data/date-display";
 import { Identifier } from "@/components/data/identifier";
-import { NotAvailable } from "@/components/data/not-available";
 import { StatusBadge } from "@/components/data/status-badge";
 import { InlineAlert } from "@/components/feedback/inline-alert";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -12,16 +11,11 @@ import { DetailFrame } from "@/components/layout/detail-frame";
 import { PageHeader } from "@/components/layout/page-header";
 import { Section } from "@/components/layout/section";
 import { buttonVariants } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DownloadSource } from "./download-source";
 import { useBusinessContext } from "@/hooks/use-business-context";
 import { formatBytes } from "@/lib/format/bytes";
 import { documentTypeLabel, processingStatus } from "@/lib/status";
 import { useDocument } from "./queries";
-
-const source = (f: { source_page?: number | null; source_sheet?: string | null; source_row?: number | null }) => {
-  const parts = [f.source_page != null && `Page ${f.source_page}`, f.source_sheet && `Sheet ${f.source_sheet}`, f.source_row != null && `Row ${f.source_row}`].filter(Boolean);
-  return parts.length ? parts.join(" · ") : null;
-};
 
 export function DocumentDetailScreen({ documentId }: { documentId: string }) {
   const query = useDocument(documentId);
@@ -42,15 +36,18 @@ export function DocumentDetailScreen({ documentId }: { documentId: string }) {
               </>
             }
             actions={
-              d.invoice_id ? (
-                <Link href={withBusiness(`/invoices/${d.invoice_id}`)} className={buttonVariants({ variant: "primary" })}>
-                  Open invoice
-                </Link>
-              ) : undefined
+              <>
+                {d.source_available ? <DownloadSource documentId={d.document_id} /> : null}
+                {d.invoice_id ? (
+                  <Link href={withBusiness(`/invoices/${d.invoice_id}`)} className={buttonVariants({ variant: "primary" })}>
+                    Open invoice
+                  </Link>
+                ) : null}
+              </>
             }
           />
           <div className="flex flex-col gap-6">
-            {d.extraction_warnings.length ? (
+            {d.extraction_warnings?.length ? (
               <InlineAlert tone="warning" title="Extraction warnings">
                 <ul>
                   {d.extraction_warnings.map((w) => (
@@ -74,36 +71,17 @@ export function DocumentDetailScreen({ documentId }: { documentId: string }) {
                 ]}
               />
             </Section>
-            <Section title="Extracted fields" description="Raw value as read from the file, and the normalized value used in checks" bodyClassName="p-0">
-              {d.extracted_fields?.length ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead>Field</TableHead>
-                      <TableHead>Raw value</TableHead>
-                      <TableHead>Normalized</TableHead>
-                      <TableHead>Source</TableHead>
-                      <TableHead>Validation</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {d.extracted_fields.map((f) => (
-                      <TableRow key={`${f.field_name}-${f.source_page}-${f.source_row}`}>
-                        <TableCell className="font-medium">{f.field_name.replace(/_/g, " ")}</TableCell>
-                        <TableCell className="font-mono">{f.raw_value ?? <NotAvailable />}</TableCell>
-                        <TableCell className="font-mono">{f.normalized_value ?? <NotAvailable />}</TableCell>
-                        <TableCell className="text-ink-muted">{source(f) ?? <NotAvailable />}</TableCell>
-                        <TableCell>
-                          <StatusBadge view={processingStatus(f.validation_status)} icon={false} />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="px-5 py-6 text-body text-ink-muted">No extracted fields were returned for this document.</p>
-              )}
-            </Section>
+            {d.credit_note_ids?.length ? (
+              <Section title="Credit notes in this document" bodyClassName="p-0">
+                <ul className="divide-y divide-line">
+                  {d.credit_note_ids.map((id) => (
+                    <li key={id} className="px-5 py-3">
+                      <Identifier value={id} className="text-caption" />
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            ) : null}
           </div>
         </>
       )}

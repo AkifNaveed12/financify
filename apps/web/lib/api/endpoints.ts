@@ -6,6 +6,7 @@ import type {
   DocumentDetail,
   DocumentListParams,
   DocumentSummary,
+  DownloadLink,
   FindingDetail,
   FindingListParams,
   FindingSummary,
@@ -41,6 +42,10 @@ export const api = {
     getList<DocumentSummary>("/api/v1/documents", params, signal),
   document: (id: string, signal?: AbortSignal) =>
     getItem<DocumentDetail>(`/api/v1/documents/${encodeURIComponent(id)}`, undefined, signal),
+
+  /** Short-lived signed URL for the original file. */
+  documentDownload: (id: string) =>
+    getItem<DownloadLink>(`/api/v1/documents/${encodeURIComponent(id)}/download`),
 
   invoices: (params: InvoiceListParams, signal?: AbortSignal) =>
     getList<InvoiceSummary>("/api/v1/invoices", params, signal),

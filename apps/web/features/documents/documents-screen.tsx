@@ -46,6 +46,7 @@ export function DocumentsScreen() {
           options={[
             { value: "invoice", label: "Invoice" },
             { value: "credit_note", label: "Credit note" },
+            { value: "spreadsheet", label: "Spreadsheet" },
             { value: "unknown", label: "Unclassified" },
           ]}
         />
@@ -72,7 +73,7 @@ export function DocumentsScreen() {
             id: "warnings",
             header: "Warnings",
             align: "right",
-            cell: (d) => (d.extraction_warnings.length ? <span className="text-warning-800">{d.extraction_warnings.length}</span> : <span className="text-ink-muted">0</span>),
+            cell: (d) => (d.extraction_warnings?.length ? <span className="text-warning-800">{d.extraction_warnings.length}</span> : <span className="text-ink-muted">0</span>),
             hideBelow: "lg",
           },
           { id: "size", header: "Size", align: "right", cell: (d) => formatBytes(d.size_bytes), hideBelow: "xl" },

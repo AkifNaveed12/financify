@@ -282,6 +282,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/{report_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Summary
+         * @description Generate (once) the AI executive summary from the deterministic narrative.
+         */
+        post: operations["generate_summary_api_v1_reports__report_id__summary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads": {
         parameters: {
             query?: never;
@@ -370,6 +390,32 @@ export interface components {
             sha256: string;
             /** Size Bytes */
             size_bytes: number;
+        };
+        /**
+         * AiSummary
+         * @description LLM executive summary of the narrative; validated so it adds no numbers or verdicts.
+         */
+        AiSummary: {
+            /** Generated At */
+            generated_at?: string | null;
+            /**
+             * Key Points
+             * @default []
+             */
+            key_points: string[];
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "generated" | "unavailable";
+            /** Summary */
+            summary?: string | null;
         };
         /** Body_create_upload_api_v1_uploads_post */
         Body_create_upload_api_v1_uploads_post: {
@@ -464,6 +510,11 @@ export interface components {
             tax_amount?: string | null;
             /** Total Amount */
             total_amount?: string | null;
+        };
+        /** DataResponse[AiSummary] */
+        DataResponse_AiSummary_: {
+            data: components["schemas"]["AiSummary"];
+            meta: components["schemas"]["Meta"];
         };
         /** DataResponse[Business] */
         DataResponse_Business_: {
@@ -1062,6 +1113,81 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** NarrativeCheck */
+        NarrativeCheck: {
+            /** Description */
+            description: string;
+            /** Failed */
+            failed: number;
+            /** Family */
+            family: string;
+            /** Name */
+            name: string;
+            /** Needs Review */
+            needs_review: number;
+            /** Not Evaluated */
+            not_evaluated: number;
+            /**
+             * Not Run Reasons
+             * @default []
+             */
+            not_run_reasons: components["schemas"]["NotRunReason"][];
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "passed" | "partial" | "issues" | "not_run";
+            /** Passed */
+            passed: number;
+            /** Rule Id */
+            rule_id: string;
+        };
+        /** NarrativeInput */
+        NarrativeInput: {
+            /** Detail */
+            detail: string;
+            /** Document Type */
+            document_type: string;
+            /** Filename */
+            filename: string;
+            /** Status */
+            status: string;
+        };
+        /** NarrativeIssue */
+        NarrativeIssue: {
+            /** Category */
+            category: string;
+            /** Difference */
+            difference?: string | null;
+            /** Expected */
+            expected?: string | null;
+            /**
+             * Finding Id
+             * Format: uuid
+             */
+            finding_id: string;
+            /** Observed */
+            observed?: string | null;
+            /** Severity */
+            severity: string;
+            /** Source Type */
+            source_type: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** What */
+            what?: string | null;
+            /** Where */
+            where?: string | null;
+        };
+        /** NotRunReason */
+        NotRunReason: {
+            /** Count */
+            count: number;
+            /** Reason */
+            reason: string;
+        };
         /** Pagination */
         Pagination: {
             /**
@@ -1116,6 +1242,7 @@ export interface components {
         };
         /** ReportDetail */
         ReportDetail: {
+            ai_summary?: components["schemas"]["AiSummary"] | null;
             business: components["schemas"]["BusinessRef"];
             /** Created At */
             created_at: string;
@@ -1139,6 +1266,7 @@ export interface components {
              * @default []
              */
             model_run_ids: string[];
+            narrative?: components["schemas"]["ReportNarrative"] | null;
             period: components["schemas"]["Period"];
             /** Pipeline Version */
             pipeline_version?: string | null;
@@ -1165,6 +1293,33 @@ export interface components {
             rule_set_version?: string | null;
             status: components["schemas"]["ReportStatus"];
             summary: components["schemas"]["ReportCounts"];
+        };
+        /**
+         * ReportNarrative
+         * @description Plain-language report assembled from stored results only (no LLM).
+         */
+        ReportNarrative: {
+            /** Checks */
+            checks: components["schemas"]["NarrativeCheck"][];
+            /** Headline */
+            headline: string;
+            /** Inputs */
+            inputs: components["schemas"]["NarrativeInput"][];
+            /** Issues */
+            issues: components["schemas"]["NarrativeIssue"][];
+            /**
+             * Limitations
+             * @default []
+             */
+            limitations: string[];
+            /** Next Steps */
+            next_steps: string[];
+            /** Not Checked */
+            not_checked: string[];
+            /** Overview */
+            overview: string[];
+            /** Version */
+            version: string;
         };
         /**
          * ReportStatus
@@ -3522,6 +3677,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    generate_summary_api_v1_reports__report_id__summary_post: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_AiSummary_"];
                 };
             };
             /** @description Bad Request */

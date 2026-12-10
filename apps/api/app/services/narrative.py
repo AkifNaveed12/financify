@@ -3,6 +3,7 @@
 Every sentence is assembled from stored counts, findings and evidence, so the report is always
 available, identical on every read, and safe to hand to the LLM as its only source of facts.
 """
+from datetime import date
 from decimal import Decimal
 
 from app.db import models as m
@@ -15,6 +16,33 @@ FAMILY = {"data_quality": "Data completeness", "arithmetic_mismatch": "Invoice a
           "credit_note_reconciliation": "Credit notes", "duplicate_candidate": "Duplicates",
           "date_or_reference_issue": "Dates and references"}
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+# Rule names describe the failure; the coverage table needs what was verified.
+CHECK_LABEL = {
+    "DQ_REQUIRED_001": "Required fields present",
+    "ARITH_LINE_001": "Line amounts add up",
+    "ARITH_SUBTOTAL_001": "Line items sum to subtotal",
+    "ARITH_TAX_001": "Line tax sums to tax total",
+    "ARITH_TOTAL_001": "Total equals subtotal + tax - discount",
+    "PAY_PAID_001": "Payments sum to amount paid",
+    "PAY_BALANCE_001": "Outstanding balance is correct",
+    "PAY_OVER_001": "Payments do not exceed the total",
+    "CN_LINK_001": "Credit notes linked to an invoice",
+    "CN_APPLIED_001": "Credits shown on invoice are on file",
+    "CN_EXCEED_001": "Credits do not exceed the invoice",
+    "DUP_NUMBER_001": "No duplicate numbers",
+    "DATE_ORDER_001": "Due date is after issue date",
+    "DATE_PAYMENT_001": "Payment dates are plausible",
+    "CUR_MISMATCH_001": "Currency is consistent",
+}
+# Reasons meaning "this check does not apply here", not "data was missing".
+NOT_APPLICABLE = {"No linked credit notes"}
+
+
+def _date(v: str | None) -> str | None:
+    if not v:
+        return None
+    d = date.fromisoformat(v[:10])
+    return f"{d.day} {d:%b %Y}"
 
 
 def _n(count: int, word: str, plural: str | None = None) -> str:
@@ -65,13 +93,16 @@ def _checks(summary: dict) -> list[dict]:
         c = evals.get(rid, {})
         passed, failed = c.get("passed", 0), c.get("failed", 0)
         review, ne = c.get("needs_review", 0), c.get("not_evaluated", 0)
+        why = [{"reason": r.rstrip("."), "count": n}
+               for r, n in sorted(reasons.get(rid, {}).items(), key=lambda x: -x[1])
+               if r.rstrip(".") not in NOT_APPLICABLE]
+        ne -= sum(n for r, n in reasons.get(rid, {}).items() if r.rstrip(".") in NOT_APPLICABLE)
         if not (passed or failed or review or ne):
             continue
         outcome = ("issues" if failed or review else "not_run" if not passed
                    else "partial" if ne else "passed")
-        why = [{"reason": r.rstrip("."), "count": n}
-               for r, n in sorted(reasons.get(rid, {}).items(), key=lambda x: -x[1])]
-        rows.append({"rule_id": rid, "name": rd.name, "description": rd.description,
+        rows.append({"rule_id": rid, "name": CHECK_LABEL.get(rid, rd.name),
+                     "description": rd.description,
                      "family": FAMILY.get(rd.category, rd.category.replace("_", " ")),
                      "passed": passed, "failed": failed, "needs_review": review,
                      "not_evaluated": ne, "outcome": outcome, "not_run_reasons": why})
@@ -120,7 +151,7 @@ def build(report: m.Report, run: m.AnalysisRun, docs: list[m.Document],
 
     overview = [f"We read {_n(len(docs), 'file')} and found {_n(inv, 'invoice')} and "
                 f"{_n(cn, 'credit note')}"
-                + (f", dated {period['start_date']} to {period['end_date']}."
+                + (f", dated {_date(period['start_date'])} to {_date(period['end_date'])}."
                    if period.get("start_date") else ".")]
     ran = [c for c in checks if c["outcome"] != "not_run"]
     if ran:
@@ -150,8 +181,8 @@ def build(report: m.Report, run: m.AnalysisRun, docs: list[m.Document],
 
     steps = []
     if rule_issues:
-        steps.append("Open each issue below, compare it with the source row or page shown, "
-                     "and record a decision: accept, resolve, or dismiss with a reason.")
+        steps.append("Open each issue in this report, compare it with the source row or page "
+                     "shown, and record a decision: accept, resolve, or dismiss with a reason.")
     if not_run:
         steps.append("To run the checks that were skipped, add the missing columns named "
                      "above (for example amount paid, balance due, due date or line items) "

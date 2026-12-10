@@ -15,6 +15,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { useBusinessContext } from "@/hooks/use-business-context";
 import { processingStatus } from "@/lib/status";
 import { useReport } from "./queries";
+import { ReportNarrativeView } from "./report-narrative";
 import { reportPeriod } from "./reports-screen";
 
 const COUNTS = [
@@ -47,15 +48,18 @@ export function ReportDetailScreen({ reportId }: { reportId: string }) {
             }
           />
           <div className="flex flex-col gap-6">
-            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3 xl:grid-cols-6">
+            {r.narrative ? (
+              <ReportNarrativeView report={r} n={r.narrative} findingHref={(id) => withBusiness(`/findings/${id}`)} />
+            ) : null}
+            {r.narrative ? null : <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3 xl:grid-cols-6">
               {COUNTS.map(([key, label]) => (
                 <div key={key} className="bg-surface-card px-4 py-4">
                   <dt className="text-caption text-ink-muted">{label}</dt>
                   <dd className="mt-1 text-h2 font-semibold text-ink">{r.summary?.[key] ?? <NotAvailable />}</dd>
                 </div>
               ))}
-            </dl>
-            {r.data_quality_warnings.length ? (
+            </dl>}
+            {!r.narrative && r.data_quality_warnings.length ? (
               <InlineAlert tone="warning" title="Data quality warnings">
                 <ul>
                   {r.data_quality_warnings.map((w) => (
@@ -65,7 +69,7 @@ export function ReportDetailScreen({ reportId }: { reportId: string }) {
               </InlineAlert>
             ) : null}
             <div className="grid gap-6 lg:grid-cols-2">
-              <Section title="Limitations" description="What this report could not check">
+              <Section title="Limitations" description="What this kind of analysis cannot tell you">
                 {r.limitations.length ? (
                   <ul className="ml-4 list-disc text-body text-ink-secondary">
                     {r.limitations.map((l) => (

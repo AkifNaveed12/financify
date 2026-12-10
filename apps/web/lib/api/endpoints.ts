@@ -17,6 +17,7 @@ import type {
   Job,
   MetaResponse,
   ReadyResponse,
+  AiSummary,
   ReportDetail,
   ReportListParams,
   ReportSummary,
@@ -65,4 +66,10 @@ export const api = {
   reports: (params: ReportListParams, signal?: AbortSignal) => getList<ReportSummary>("/api/v1/reports", params, signal),
   report: (id: string, signal?: AbortSignal) =>
     getItem<ReportDetail>(`/api/v1/reports/${encodeURIComponent(id)}`, undefined, signal),
+  /** Generates (once, then cached server-side) the validated AI summary of a report. */
+  reportSummary: (id: string) =>
+    apiRequest<{ data: AiSummary }>(`/api/v1/reports/${encodeURIComponent(id)}/summary`, {
+      method: "POST",
+      timeoutMs: 60_000,
+    }).then((r) => r.data),
 };

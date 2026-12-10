@@ -145,7 +145,7 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
     assert checks["ARITH_TOTAL_001"]["outcome"] == "issues"
     assert checks["PAY_PAID_001"]["outcome"] == "not_run"
     assert checks["PAY_PAID_001"]["not_run_reasons"][0]["reason"] == "Amount paid not stated"
-    assert any("Listed payments" in x for x in n["not_checked"])
+    assert any(x.startswith("Payments sum to amount paid: not checked") for x in n["not_checked"])
 
     # review: dismissal needs a reason; history is recorded
     fid = rules["ARITH_TOTAL_001"]["finding_id"]

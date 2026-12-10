@@ -5,6 +5,7 @@ import { ApiStatus } from "./api-status";
 import { AppSidebar } from "./app-sidebar";
 import { BusinessSwitcher } from "./business-switcher";
 import { MobileNav } from "./mobile-nav";
+import { UserMenu } from "./user-menu";
 
 const COLLAPSE_KEY = "financeify.sidebar.collapsed";
 
@@ -39,6 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <BusinessSwitcher />
           </div>
           <ApiStatus />
+          <UserMenu />
         </header>
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 outline-none md:px-6 md:py-8 xl:px-8">
           {children}

@@ -1,5 +1,6 @@
-import { PlannedScreen } from "@/components/feedback/planned-screen";
+import { ReportDetailScreen } from "@/features/reports/report-detail-screen";
 
-export default function ReportPage() {
-  return <PlannedScreen title="Report" description="Summary, warnings and limitations for one report." phase={3} endpoints={["GET /api/v1/reports/{report_id}"]} />;
+export default async function ReportPage({ params }: PageProps<"/reports/[reportId]">) {
+  const { reportId } = await params;
+  return <ReportDetailScreen reportId={reportId} />;
 }

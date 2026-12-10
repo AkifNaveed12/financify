@@ -1,5 +1,6 @@
-import { PlannedScreen } from "@/components/feedback/planned-screen";
+import { FindingDetailScreen } from "@/features/findings/finding-detail-screen";
 
-export default function FindingPage() {
-  return <PlannedScreen title="Finding" description="Evidence, calculation and review history for one finding." phase={3} endpoints={["GET /api/v1/findings/{finding_id}", "POST /api/v1/findings/{finding_id}/review"]} />;
+export default async function FindingPage({ params }: PageProps<"/findings/[findingId]">) {
+  const { findingId } = await params;
+  return <FindingDetailScreen findingId={findingId} />;
 }

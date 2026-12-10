@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { PlannedScreen } from "@/components/feedback/planned-screen";
+import { FindingsScreen } from "@/features/findings/findings-screen";
 
 export const metadata: Metadata = { title: "Findings" };
 
 export default function FindingsPage() {
-  return <PlannedScreen title="Findings" description="Rule, reconciliation, anomaly and regulatory findings to review." phase={3} endpoints={["GET /api/v1/findings"]} />;
+  return <FindingsScreen />;
 }

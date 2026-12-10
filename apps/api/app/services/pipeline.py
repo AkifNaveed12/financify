@@ -295,6 +295,9 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
                       title=source_label or f"Analysis {run.created_at or _now():%Y-%m-%d}",
                       summary=summary)
     db.add(report)
+    if not accepted and rejected and all(r.code == "DUPLICATE_FILE" for r in rejected):
+        db.rollback()  # the endpoint answers 409; an all-duplicate attempt is not a run
+        return run, report, accepted, rejected
     db.commit()
     log.info("run_complete run=%s docs=%d findings=%d status=%s", run.id, len(accepted),
              len(findings), run.status)

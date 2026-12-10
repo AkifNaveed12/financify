@@ -73,7 +73,11 @@ def _load():
 def score_run(db: Session, run: m.AnalysisRun, biz: m.Business) -> dict:
     result = {"anomalies": 0, "model_run_ids": [], "limitations": [],
               "feature_schema_version": FEATURE_SCHEMA_VERSION}
-    model, meta = _load()
+    try:
+        model, meta = _load()
+    except Exception:  # incompatible/corrupt artifact must not fail the deterministic run
+        log.exception("model_load_failed")
+        model, meta = None, None
     if model is None:
         result["limitations"].append("Statistical anomaly scoring was not run: no trained "
                                      "model artifact is available on this server.")

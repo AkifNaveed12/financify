@@ -136,6 +136,17 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
     assert fd["evidence"][0]["source_row"] == 2 and fd["evidence"][0]["source_sheet"] == "csv"
     assert fd["rule_version"] == "1.0.0" and fd["calculation"]["difference"] == "40.00"
 
+    # the report reads as plain language, points at the row, and says what could not run
+    n = client.get(f"/api/v1/reports/{rid}").json()["data"]["narrative"]
+    assert n["headline"].startswith("2 issues need review")
+    total = next(i for i in n["issues"] if "Total does not equal" in i["title"])
+    assert total["where"] == "ledger.csv, row 2" and total["difference"] == "PKR 40.00"
+    checks = {c["rule_id"]: c for c in n["checks"]}
+    assert checks["ARITH_TOTAL_001"]["outcome"] == "issues"
+    assert checks["PAY_PAID_001"]["outcome"] == "not_run"
+    assert checks["PAY_PAID_001"]["not_run_reasons"][0]["reason"] == "Amount paid not stated"
+    assert any("Listed payments" in x for x in n["not_checked"])
+
     # review: dismissal needs a reason; history is recorded
     fid = rules["ARITH_TOTAL_001"]["finding_id"]
     assert client.post(f"/api/v1/findings/{fid}/review",
@@ -147,6 +158,9 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
     # explanations: provider output validated; failure keeps findings intact
     from app.services import explain as ex
     monkeypatch.setattr(ex, "providers", lambda: [])
+    r = client.post(f"/api/v1/reports/{rid}/summary")
+    assert r.status_code == 200 and r.json()["data"]["status"] == "unavailable"
+    assert client.get(f"/api/v1/reports/{rid}").json()["data"]["ai_summary"] is None
     r = client.post(f"/api/v1/analysis/{rid}/explanations", json={"finding_ids": [fid]})
     assert r.status_code == 200 and r.json()["data"][0]["status"] == "unavailable"
     fd = client.get(f"/api/v1/findings/{fid}").json()["data"]

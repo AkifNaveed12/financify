@@ -2,6 +2,7 @@ from datetime import date, datetime, time
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,13 +13,17 @@ from app.db import models as m
 from app.db.session import get_db
 from app.schemas.common import DataResponse, ListResponse, ReportStatus
 from app.schemas.resources import (
+    AiSummary,
     BusinessRef,
     Period,
     RejectedFile,
     ReportCounts,
     ReportDetail,
+    ReportNarrative,
     ReportSummary,
 )
+from app.services import explain as ex
+from app.services import narrative
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -61,6 +66,20 @@ def list_reports(request: Request, page: Page = Depends(page_params),
         pagination=pg, meta=meta(request))
 
 
+def _narrative(db: Session, r: m.Report, run: m.AnalysisRun) -> dict:
+    docs = db.scalars(select(m.Document)
+                      .join(m.AnalysisDocument, m.AnalysisDocument.document_id == m.Document.id)
+                      .where(m.AnalysisDocument.analysis_run_id == run.id)
+                      .order_by(m.Document.original_filename)).all()
+    findings = db.scalars(select(m.Finding).where(m.Finding.analysis_run_id == run.id)).all()
+    evidence: dict = {}
+    if findings:
+        for ev in db.scalars(select(m.FindingEvidence).where(
+                m.FindingEvidence.finding_id.in_([f.id for f in findings]))):
+            evidence.setdefault(ev.finding_id, ev)  # first evidence row = the primary record
+    return narrative.build(r, run, list(docs), list(findings), evidence)
+
+
 @router.get("/{report_id}", response_model=DataResponse[ReportDetail])
 def get_report(request: Request, report_id: UUID, p: Principal = Depends(get_principal),
                db: Session = Depends(get_db)):
@@ -70,6 +89,7 @@ def get_report(request: Request, report_id: UUID, p: Principal = Depends(get_pri
     s = r.summary or {}
     docs = db.scalars(select(m.AnalysisDocument.document_id)
                       .where(m.AnalysisDocument.analysis_run_id == run.id)).all()
+    ai = s.get("ai_summary")
     return DataResponse(data=ReportDetail(
         report_id=r.id, business=BusinessRef(business_id=b.id,
                                              name=b.display_name or b.legal_name),
@@ -80,7 +100,28 @@ def get_report(request: Request, report_id: UUID, p: Principal = Depends(get_pri
         model_run_ids=s.get("model_run_ids", []),
         rejected_files=[RejectedFile(**x) for x in s.get("rejected_files", [])],
         rule_evaluations=s.get("rule_evaluations", {}), pipeline_version=run.pipeline_version,
-        document_ids=docs), meta=meta(request))
+        document_ids=docs, narrative=ReportNarrative(**_narrative(db, r, run)),
+        ai_summary=AiSummary(**ai) if ai else None), meta=meta(request))
+
+
+@router.post("/{report_id}/summary", response_model=DataResponse[AiSummary])
+async def generate_summary(request: Request, report_id: UUID, refresh: bool = False,
+                           p: Principal = Depends(get_principal),
+                           db: Session = Depends(get_db)):
+    """Generate (once) the AI executive summary from the deterministic narrative."""
+    r = _owned(db, p, report_id)
+    cached = (r.summary or {}).get("ai_summary")
+    if cached and cached.get("status") == "generated" and not refresh:
+        return DataResponse(data=AiSummary(**cached), meta=meta(request))
+    run = db.get(m.AnalysisRun, r.analysis_run_id)
+    facts = _narrative(db, r, run)
+    facts.pop("limitations", None)  # boilerplate; keeps the prompt focused on this run
+    out = await run_in_threadpool(ex.summarize, facts)
+    keep = {k: out.get(k) for k in AiSummary.model_fields}
+    if out["status"] == "generated":  # never cache a failure; the next view retries
+        r.summary = {**(r.summary or {}), "ai_summary": keep}
+        db.commit()
+    return DataResponse(data=AiSummary(**keep), meta=meta(request))
 
 
 @router.get("/{report_id}/export")

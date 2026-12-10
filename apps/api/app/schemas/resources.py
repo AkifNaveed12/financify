@@ -1,6 +1,8 @@
+
 """Resource schemas for the public contract (api-specification.md §9–15, planning.md B1.2)."""
 from datetime import date
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -288,6 +290,69 @@ class ReportSummary(BaseModel):
     created_at: UtcDateTime
 
 
+class NarrativeInput(BaseModel):
+    filename: str
+    document_type: str
+    status: str
+    detail: str
+
+
+class NotRunReason(BaseModel):
+    reason: str
+    count: int
+
+
+class NarrativeCheck(BaseModel):
+    rule_id: str
+    name: str
+    description: str
+    family: str
+    passed: int
+    failed: int
+    needs_review: int
+    not_evaluated: int
+    outcome: Literal["passed", "partial", "issues", "not_run"]
+    not_run_reasons: list[NotRunReason] = []
+
+
+class NarrativeIssue(BaseModel):
+    finding_id: UUID
+    severity: str
+    source_type: str
+    category: str
+    status: str
+    title: str
+    what: str | None = None
+    where: str | None = None
+    expected: str | None = None
+    observed: str | None = None
+    difference: str | None = None
+
+
+class ReportNarrative(BaseModel):
+    """Plain-language report assembled from stored results only (no LLM)."""
+    version: str
+    headline: str
+    overview: list[str]
+    inputs: list[NarrativeInput]
+    checks: list[NarrativeCheck]
+    issues: list[NarrativeIssue]
+    not_checked: list[str]
+    next_steps: list[str]
+    limitations: list[str] = []
+
+
+class AiSummary(BaseModel):
+    """LLM executive summary of the narrative; validated so it adds no numbers or verdicts."""
+    status: Literal["generated", "unavailable"]
+    summary: str | None = None
+    key_points: list[str] = []
+    provider: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    generated_at: UtcDateTime | None = None
+
+
 class ReportDetail(ReportSummary):
     period: Period
     summary: ReportCounts
@@ -299,3 +364,5 @@ class ReportDetail(ReportSummary):
     rule_evaluations: dict[str, dict[str, int]] = {}
     pipeline_version: str | None = None
     document_ids: list[UUID] = []
+    narrative: ReportNarrative | None = None
+    ai_summary: AiSummary | None = None

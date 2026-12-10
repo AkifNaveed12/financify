@@ -5,6 +5,7 @@ One analysis_run per upload. Ordering: validate -> store -> extract -> normalize
 (ML scoring) -> persist findings -> report. Deterministic results never depend on AI.
 """
 import logging
+import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -283,6 +284,13 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
     for res in results:
         stats.setdefault(res.rule_id, {}).setdefault(res.status, 0)
         stats[res.rule_id][res.status] += 1
+    # why checks could not run, so the report can name the missing inputs
+    not_run: dict[str, dict[str, int]] = {}
+    for res in results:
+        if res.status == "not_evaluated" and res.reason:
+            why = re.sub(r"^Line \d+: ", "", res.reason)
+            not_run.setdefault(res.rule_id, {}).setdefault(why, 0)
+            not_run[res.rule_id][why] += 1
     doc_warnings = [f"{d.original_filename}: {w}" for d, _ in accepted
                     for w in d.metadata_.get("extraction_warnings", [])]
     needs_review_docs = sum(1 for d, _ in accepted if d.processing_status != "completed")
@@ -295,6 +303,7 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
         "documents_needing_review": needs_review_docs,
         "rejected_files": [vars(x) for x in rejected],
         "rule_evaluations": stats,
+        "not_evaluated_reasons": not_run,
         "data_quality_warnings": doc_warnings[:200],
         "limitations": LIMITATIONS + ml["limitations"],
         "model_run_ids": ml["model_run_ids"],

@@ -2,12 +2,15 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useState } from "react";
 import { StatusBadge } from "@/components/data/status-badge";
 import { Section } from "@/components/layout/section";
 import { Button } from "@/components/ui/button";
+import { LangText, LanguageToggle, T } from "@/components/ui/language-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import type {
   AiSummary,
+  Language,
   NarrativeCheck,
   NarrativeIssue,
   ReportDetail,
@@ -24,21 +27,25 @@ const OUTCOME: Record<NarrativeCheck["outcome"], StatusView> = {
 };
 
 /** The AI summary is generated once on first view and cached by the API; failures retry on the next view. */
-function useAiSummary(report: ReportDetail) {
+function useAiSummary(report: ReportDetail, language: Language) {
+  const cached = language === "ur" ? report.ai_summary_ur : report.ai_summary;
   return useQuery<AiSummary>({
-    queryKey: ["reports", "summary", report.report_id],
-    queryFn: () => api.reportSummary(report.report_id),
-    initialData: report.ai_summary ?? undefined,
+    queryKey: ["reports", "summary", report.report_id, language],
+    queryFn: () => api.reportSummary(report.report_id, language),
+    initialData: cached ?? undefined,
     staleTime: Infinity,
     retry: false,
   });
 }
 
 function AiSummaryBlock({ report }: { report: ReportDetail }) {
-  const q = useAiSummary(report);
+  const [language, setLanguage] = useState<Language>("en");
+  const q = useAiSummary(report, language);
   return (
     <AiSummaryPanel
       s={q.data}
+      language={language}
+      toggle={<LanguageToggle value={language} onChange={setLanguage} label="Summary language" />}
       loading={q.isPending || q.isFetching}
       onRetry={() => q.refetch()}
     />
@@ -48,10 +55,14 @@ function AiSummaryBlock({ report }: { report: ReportDetail }) {
 /** Presentational: also used read-only (public sample report) with a stored summary and no query. */
 function AiSummaryPanel({
   s,
+  language = "en",
+  toggle,
   loading = false,
   onRetry,
 }: {
   s?: AiSummary | null;
+  language?: Language;
+  toggle?: React.ReactNode;
   loading?: boolean;
   onRetry?: () => void;
 }) {
@@ -59,27 +70,38 @@ function AiSummaryPanel({
     <div className="mt-5 rounded-card border border-brand-100 bg-brand-50 px-5 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="text-label font-semibold text-brand-800">AI summary</h3>
-        <p className="text-caption text-brand-700">
-          Written from the results above; every figure is checked against them.
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-caption text-brand-700">
+            Written from the results above; every figure is checked against them.
+          </p>
+          {toggle}
+        </div>
       </div>
       {loading ? (
         <div className="mt-3 flex flex-col gap-2" aria-live="polite">
-          <span className="sr-only">Writing a summary from the results…</span>
+          <span className="sr-only">
+            {language === "ur" ? "Writing the Urdu summary…" : "Writing a summary from the results…"}
+          </span>
           <Skeleton className="h-4 w-full bg-brand-100" />
           <Skeleton className="h-4 w-11/12 bg-brand-100" />
           <Skeleton className="h-4 w-3/4 bg-brand-100" />
         </div>
       ) : s?.status === "generated" && s.summary ? (
         <>
-          <p className="mt-2 max-w-[75ch] text-body text-ink">{s.summary}</p>
-          {s.key_points.length ? (
-            <ul className="mt-3 ml-4 flex max-w-[75ch] list-disc flex-col gap-1 text-body text-ink-secondary">
-              {s.key_points.map((k) => (
-                <li key={k}>{k}</li>
-              ))}
-            </ul>
-          ) : null}
+          <LangText language={language} className="mt-2 max-w-[75ch]">
+            <p className="text-body text-ink">
+              <T language={language} text={s.summary} />
+            </p>
+            {s.key_points.length ? (
+              <ul className="mt-3 flex list-disc flex-col gap-1 ps-5 text-body text-ink-secondary">
+                {s.key_points.map((k) => (
+                  <li key={k}>
+                    <T language={language} text={k} />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </LangText>
           {s.model && onRetry ? (
             <p className="mt-3 text-caption text-ink-muted">Model: {s.model}</p>
           ) : null}

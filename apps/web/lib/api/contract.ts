@@ -158,4 +158,9 @@ export type ReportNarrative = S["ReportNarrative"];
 export type NarrativeCheck = S["NarrativeCheck"];
 export type NarrativeIssue = S["NarrativeIssue"];
 export type AiSummary = S["AiSummary"];
+export type ExplanationResult = S["ExplanationResultItem"];
+export type Portfolio = S["Portfolio"];
+export type PortfolioBusiness = S["PortfolioBusiness"];
+/** Explanation languages the API accepts. */
+export type Language = "en" | "ur";
 export type ReportListParams = ListParams & { business_id?: string; status?: ReportStatus; date_from?: DateOnly; date_to?: DateOnly };

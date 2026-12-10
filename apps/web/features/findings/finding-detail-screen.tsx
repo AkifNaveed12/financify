@@ -1,5 +1,12 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { LangText, LanguageToggle, T } from "@/components/ui/language-toggle";
+import type { Language } from "@/lib/api/contract";
+import { api } from "@/lib/api/endpoints";
+import { errorMessage } from "@/lib/api/errors";
 import Link from "next/link";
 import type * as React from "react";
 import { TimestampDisplay, DateDisplay } from "@/components/data/date-display";
@@ -255,32 +262,45 @@ function Regulatory({ f }: { f: FindingDetail }) {
 }
 
 function Explanation({ f }: { f: FindingDetail }) {
-  const ex = f.explanation;
-  if (!ex) {
-    return f.explanation_status && f.explanation_status !== "not_requested" ? (
-      <Section title="Explanation">
-        <p className="text-body text-ink-muted">Explanation status: {f.explanation_status.replace(/_/g, " ")}.</p>
-      </Section>
-    ) : null;
-  }
+  const [language, setLanguage] = useState<Language>("en");
+  const queryClient = useQueryClient();
+  const ask = useMutation({
+    mutationFn: () => api.explainFindings(f.report_id, [f.finding_id], language),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["findings"] }),
+  });
+  const ex = language === "ur" ? f.explanation_ur : f.explanation;
+  const done = ex?.status === "generated" && ex.explanation;
+  const failed = ask.isSuccess && ask.data?.[0]?.status !== "generated";
   return (
-    <Section title="Explanation" description="Written by an AI model from the evidence above. Check it against the source documents.">
-      {ex.status !== "completed" || !ex.explanation ? (
-        <p className="text-body text-ink-muted">Explanation status: {ex.status.replace(/_/g, " ")}.</p>
-      ) : (
+    <Section
+      title="Explanation"
+      description="Written by an AI model from the evidence above, and checked so it adds no figures or verdicts. Verify it against the source."
+      actions={<LanguageToggle value={language} onChange={(v) => { setLanguage(v); ask.reset(); }} />}
+    >
+      {done ? (
         <div className="flex flex-col gap-3 text-body text-ink">
-          <p className="whitespace-pre-line">{ex.explanation}</p>
-          {ex.evidence_summary ? <p className="whitespace-pre-line text-ink-secondary">{ex.evidence_summary}</p> : null}
-          {ex.recommended_checks?.length ? (
-            <div>
-              <p className="text-label font-medium text-ink">Recommended checks</p>
-              <ul className="ml-4 mt-1 list-disc text-ink-secondary">
-                {ex.recommended_checks.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <LangText language={language} className="flex flex-col gap-3">
+            <p className="whitespace-pre-line">
+              <T language={language} text={ex.explanation ?? ""} />
+            </p>
+            {ex.evidence_summary ? (
+              <p className="whitespace-pre-line text-ink-secondary">
+                <T language={language} text={ex.evidence_summary} />
+              </p>
+            ) : null}
+            {ex.recommended_checks?.length ? (
+              <div>
+                <p className="text-label font-medium text-ink">{language === "ur" ? "تجویز کردہ جانچ" : "Recommended checks"}</p>
+                <ul className="mt-1 list-disc ps-5 text-ink-secondary">
+                  {ex.recommended_checks.map((c) => (
+                    <li key={c}>
+                      <T language={language} text={c} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </LangText>
           {ex.model ? (
             <p className="text-caption text-ink-muted">
               Model <span className="identifier">{[ex.provider, ex.model].filter(Boolean).join(" / ")}</span>
@@ -292,6 +312,20 @@ function Explanation({ f }: { f: FindingDetail }) {
               ) : null}
             </p>
           ) : null}
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-body text-ink-secondary">
+            {failed || ex?.status === "unavailable"
+              ? "An explanation isn't available right now. The finding and its evidence above are complete without it."
+              : language === "ur"
+                ? "Get a plain-language explanation of this finding in Urdu."
+                : "Get a plain-language explanation of this finding."}
+          </p>
+          <Button variant="secondary" onClick={() => ask.mutate()} loading={ask.isPending}>
+            {failed || ex?.status === "unavailable" ? "Try again" : language === "ur" ? "Explain in Urdu" : "Explain this finding"}
+          </Button>
+          {ask.isError ? <p className="text-caption text-danger-700">{errorMessage(ask.error)}</p> : null}
         </div>
       )}
     </Section>

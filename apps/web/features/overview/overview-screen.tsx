@@ -11,6 +11,7 @@ import { useFindings } from "@/features/findings/queries";
 import { useReports } from "@/features/reports/queries";
 import { useBusinessContext } from "@/hooks/use-business-context";
 import { documentTypeLabel, findingCategory, processingStatus, severity } from "@/lib/status";
+import { LatestReportSummary, PortfolioTable, usePortfolio } from "./portfolio";
 import { RecentPanel } from "./recent-panel";
 
 const LIMIT = 5;
@@ -18,7 +19,9 @@ const LIMIT = 5;
 export function OverviewScreen() {
   const { businessId, withBusiness } = useBusinessContext();
   const scope = { business_id: businessId, limit: LIMIT };
-  const findings = useFindings({ ...scope, status: "needs_review" });
+  const findings = useFindings({ ...scope, status: "needs_review", sort: "severity", limit: businessId ? LIMIT : 8 });
+  const portfolio = usePortfolio();
+  const clientName = (id: string) => portfolio.data?.businesses.find((b) => b.business_id === id)?.name;
   const reports = useReports(scope);
   const documents = useDocuments(scope);
 
@@ -35,17 +38,21 @@ export function OverviewScreen() {
         title="Overview"
         description={
           businessId
-            ? "Recent activity for the selected business."
-            : "Recent activity across all businesses. Choose a business in the top bar to narrow this view."
+            ? "The latest report and what needs review for this business."
+            : "Every client, ordered by what needs review first. Choose a client to see its own overview."
         }
         actions={uploadAction}
       />
 
+      <div className="mb-6 flex flex-col gap-6">
+        {businessId ? <LatestReportSummary businessId={businessId} withBusiness={withBusiness} /> : <PortfolioTable />}
+      </div>
+
       <div className="grid gap-6 xl:grid-cols-5">
         <div className="xl:col-span-3">
           <RecentPanel
-            title="Needs review"
-            description="Findings waiting for an accountant's decision, newest first."
+            title={businessId ? "Needs review" : "Most urgent across clients"}
+            description="Findings waiting for an accountant's decision, most serious first."
             viewAllHref={withBusiness("/findings?status=needs_review")}
             query={findings}
             getId={(f) => f.finding_id}
@@ -61,7 +68,10 @@ export function OverviewScreen() {
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body font-medium text-ink">{f.title}</p>
-                  <p className="mt-0.5 text-caption text-ink-muted">{findingCategory(f.category)?.label}</p>
+                  <p className="mt-0.5 text-caption text-ink-muted">
+                    {!businessId && clientName(f.business_id) ? `${clientName(f.business_id)} · ` : ""}
+                    {findingCategory(f.category)?.label}
+                  </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   <StatusBadge view={severity(f.severity)} icon={false} />

@@ -18,6 +18,9 @@ import type {
   MetaResponse,
   ReadyResponse,
   AiSummary,
+  ExplanationResult,
+  Language,
+  Portfolio,
   ReportDetail,
   ReportListParams,
   ReportSummary,
@@ -67,9 +70,18 @@ export const api = {
   report: (id: string, signal?: AbortSignal) =>
     getItem<ReportDetail>(`/api/v1/reports/${encodeURIComponent(id)}`, undefined, signal),
   /** Generates (once, then cached server-side) the validated AI summary of a report. */
-  reportSummary: (id: string) =>
+  reportSummary: (id: string, language: Language = "en") =>
     apiRequest<{ data: AiSummary }>(`/api/v1/reports/${encodeURIComponent(id)}/summary`, {
       method: "POST",
+      query: { language },
       timeoutMs: 60_000,
     }).then((r) => r.data),
+  /** AI explanation of findings from their stored evidence; validated server-side. */
+  explainFindings: (reportId: string, findingIds: string[], language: Language = "en") =>
+    apiRequest<{ data: ExplanationResult[] }>(`/api/v1/analysis/${encodeURIComponent(reportId)}/explanations`, {
+      method: "POST",
+      body: { finding_ids: findingIds, language },
+      timeoutMs: 60_000,
+    }).then((r) => r.data),
+  portfolio: (signal?: AbortSignal) => getItem<Portfolio>("/api/v1/portfolio", undefined, signal),
 };

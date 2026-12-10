@@ -211,6 +211,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Urdu text: Nastaliq needs generous leading; numbers and IDs keep their own direction. */
+@utility urdu {
+  font-family: var(--font-urdu), "Noto Naskh Arabic", serif;
+  line-height: 2.2;
+}
+
 @utility amount {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

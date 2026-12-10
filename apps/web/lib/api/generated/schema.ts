@@ -248,6 +248,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Portfolio */
+        get: operations["get_portfolio_api_v1_portfolio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports": {
         parameters: {
             query?: never;
@@ -562,6 +579,11 @@ export interface components {
         /** DataResponse[Job] */
         DataResponse_Job_: {
             data: components["schemas"]["Job"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** DataResponse[Portfolio] */
+        DataResponse_Portfolio_: {
+            data: components["schemas"]["Portfolio"];
             meta: components["schemas"]["Meta"];
         };
         /** DataResponse[ReportDetail] */
@@ -939,6 +961,7 @@ export interface components {
              * @default not_requested
              */
             explanation_status: string;
+            explanation_ur?: components["schemas"]["Explanation"] | null;
             /**
              * Finding Id
              * Format: uuid
@@ -1187,6 +1210,38 @@ export interface components {
          * @enum {string}
          */
         JobStatus: "queued" | "validating" | "extracting" | "normalizing" | "reconciling" | "scoring" | "retrieving_evidence" | "generating_explanations" | "persisting" | "completed" | "completed_with_warnings" | "failed" | "cancelled" | "needs_review";
+        /** LatestReport */
+        LatestReport: {
+            /**
+             * Checks Ran
+             * @default 0
+             */
+            checks_ran: number;
+            /**
+             * Checks Total
+             * @default 0
+             */
+            checks_total: number;
+            /** Created At */
+            created_at: string;
+            /**
+             * Credit Notes Found
+             * @default 0
+             */
+            credit_notes_found: number;
+            /**
+             * Invoices Found
+             * @default 0
+             */
+            invoices_found: number;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /** Status */
+            status: string;
+        };
         /** ListResponse[Business] */
         ListResponse_Business_: {
             /** Data */
@@ -1309,6 +1364,29 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** OpenFindings */
+        OpenFindings: {
+            /**
+             * High
+             * @default 0
+             */
+            high: number;
+            /**
+             * Low
+             * @default 0
+             */
+            low: number;
+            /**
+             * Medium
+             * @default 0
+             */
+            medium: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
         /** Pagination */
         Pagination: {
             /**
@@ -1327,6 +1405,31 @@ export interface components {
             end_date?: string | null;
             /** Start Date */
             start_date?: string | null;
+        };
+        /** Portfolio */
+        Portfolio: {
+            /** Businesses */
+            businesses: components["schemas"]["PortfolioBusiness"][];
+            open_findings: components["schemas"]["OpenFindings"];
+        };
+        /** PortfolioBusiness */
+        PortfolioBusiness: {
+            /**
+             * Business Id
+             * Format: uuid
+             */
+            business_id: string;
+            /**
+             * Documents
+             * @default 0
+             */
+            documents: number;
+            /** Last Upload At */
+            last_upload_at?: string | null;
+            latest_report?: components["schemas"]["LatestReport"] | null;
+            /** Name */
+            name: string;
+            open_findings: components["schemas"]["OpenFindings"];
         };
         /** Ready */
         Ready: {
@@ -1364,6 +1467,7 @@ export interface components {
         /** ReportDetail */
         ReportDetail: {
             ai_summary?: components["schemas"]["AiSummary"] | null;
+            ai_summary_ur?: components["schemas"]["AiSummary"] | null;
             business: components["schemas"]["BusinessRef"];
             /** Created At */
             created_at: string;
@@ -3645,6 +3749,134 @@ export interface operations {
             };
         };
     };
+    get_portfolio_api_v1_portfolio_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_Portfolio_"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_reports_api_v1_reports_get: {
         parameters: {
             query?: {
@@ -4044,6 +4276,7 @@ export interface operations {
         parameters: {
             query?: {
                 refresh?: boolean;
+                language?: string;
             };
             header?: never;
             path: {

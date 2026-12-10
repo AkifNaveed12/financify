@@ -64,10 +64,19 @@ export function AuthForm({ mode }: { mode: Mode }) {
             : await supabase.auth.updateUser({ password });
     setPending(false);
     if (result.error) {
-      setError(mode === "sign-in" ? "Email or password is incorrect." : result.error.message);
+      const e = result.error as { code?: string; status?: number; message: string };
+      // Only a credentials failure gets the generic text; confirmation and rate limits must be visible.
+      if (e.status === 429 || e.code === "over_email_send_rate_limit" || e.code === "over_request_rate_limit")
+        setError("Too many attempts right now. Wait a minute and try again.");
+      else if (e.code === "email_not_confirmed") setError("Confirm your email first: open the link we sent you, then sign in.");
+      else setError(mode === "sign-in" && e.code === "invalid_credentials" ? "Email or password is incorrect." : e.message);
       return;
     }
-    if (mode === "sign-up") setNotice("Check your inbox to confirm your email, then sign in.");
+    const session = "session" in result.data ? result.data.session : null;
+    if (mode === "sign-up" && session) {
+      router.replace(next); // email confirmation is off: the account is ready
+      router.refresh();
+    } else if (mode === "sign-up") setNotice("Check your inbox to confirm your email, then sign in.");
     else if (mode === "forgot") setNotice("If an account exists for that email, a reset link is on its way.");
     else {
       router.replace(mode === "reset" ? "/dashboard" : next);

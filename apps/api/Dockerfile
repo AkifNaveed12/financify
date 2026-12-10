@@ -1,8 +1,9 @@
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PYTHONPATH=/app
 WORKDIR /app
 COPY pyproject.toml ./
-RUN mkdir app && touch app/__init__.py && pip install . && rm -rf app
+RUN mkdir app && touch app/__init__.py && pip install . \
+    && pip uninstall -y hisaab-guard-api && rm -rf app build *.egg-info
 COPY app ./app
 COPY scripts ./scripts
 COPY alembic.ini ./

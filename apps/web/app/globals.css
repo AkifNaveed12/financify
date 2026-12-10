@@ -1,0 +1,228 @@
+@import "tailwindcss";
+
+/*
+ * Financeify design tokens — design.md §3 (color), §4 (type), §5 (space, radius, shadow, z).
+ * Components use these utilities only; no hex values outside this file.
+ */
+
+@theme {
+  /* Fonts are injected by next/font in app/layout.tsx */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  /* Breakpoints (design.md §2.2); xs is a design baseline, not a min-width query */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+
+  /* Brand */
+  --color-brand-950: #10213a;
+  --color-brand-900: #142c4e;
+  --color-brand-800: #193b66;
+  --color-brand-700: #1d4f91;
+  --color-brand-600: #245fb3;
+  --color-brand-500: #3478d4;
+  --color-brand-100: #eaf2fc;
+  --color-brand-50: #f4f8fe;
+
+  /* Teal accent */
+  --color-teal-800: #115e59;
+  --color-teal-700: #0f766e;
+  --color-teal-600: #0d9488;
+  --color-teal-100: #ccfbf1;
+  --color-teal-50: #f0fdfa;
+
+  /* Neutral */
+  --color-neutral-950: #101828;
+  --color-neutral-900: #1d2939;
+  --color-neutral-800: #344054;
+  --color-neutral-700: #475467;
+  --color-neutral-600: #667085;
+  --color-neutral-500: #98a2b3;
+  --color-neutral-400: #bfc6d0;
+  --color-neutral-300: #d0d5dd;
+  --color-neutral-200: #eaecf0;
+  --color-neutral-100: #f2f4f7;
+  --color-neutral-50: #f8fafc;
+
+  /* Semantic */
+  --color-success-800: #166534;
+  --color-success-700: #15803d;
+  --color-success-100: #dcfce7;
+  --color-success-50: #f0fdf4;
+  --color-warning-900: #78350f;
+  --color-warning-800: #92400e;
+  --color-warning-600: #d97706;
+  --color-warning-100: #fef3c7;
+  --color-warning-50: #fffbeb;
+  --color-danger-900: #7f1d1d;
+  --color-danger-800: #991b1b;
+  --color-danger-700: #b42318;
+  --color-danger-100: #fee4e2;
+  --color-danger-50: #fef3f2;
+  --color-info-800: #1e40af;
+  --color-info-700: #1d4ed8;
+  --color-info-100: #dbeafe;
+  --color-info-50: #eff6ff;
+
+  /* Surfaces and lines */
+  --color-surface-app: #f8fafc;
+  --color-surface-card: #ffffff;
+  --color-surface-subtle: #f2f4f7;
+  --color-surface-selected: #f4f8fe;
+  --color-line: #eaecf0;
+  --color-line-strong: #d0d5dd;
+  --color-line-focus: #245fb3;
+
+  /* Text roles */
+  --color-ink: #101828;
+  --color-ink-secondary: #475467;
+  --color-ink-muted: #667085;
+  --color-ink-disabled: #98a2b3;
+
+  /* Type scale: size / line-height / weight (design.md §4.3) */
+  --text-display-md: 32px;
+  --text-display-md--line-height: 40px;
+  --text-h1: 28px;
+  --text-h1--line-height: 36px;
+  --text-h2: 22px;
+  --text-h2--line-height: 30px;
+  --text-h3: 18px;
+  --text-h3--line-height: 26px;
+  --text-h4: 16px;
+  --text-h4--line-height: 24px;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 24px;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-table: 13px;
+  --text-table--line-height: 20px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-overline: 11px;
+  --text-overline--line-height: 16px;
+
+  /* Radius */
+  --radius-xs: 4px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-panel: 12px;
+
+  /* Shadows: reserved for overlays */
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 5%);
+  --shadow-menu: 0 4px 12px rgb(16 24 40 / 8%);
+  --shadow-dialog: 0 16px 40px rgb(16 24 40 / 16%);
+
+  /* Motion (design.md §11.1) */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --default-transition-duration: 100ms;
+}
+
+/*
+ * shadcn semantic variables mapped onto Financeify tokens so installed
+ * primitives inherit the palette without per-component edits.
+ */
+:root {
+  color-scheme: light;
+  --radius: 8px;
+  --background: var(--color-surface-app);
+  --foreground: var(--color-ink);
+  --card: var(--color-surface-card);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-surface-card);
+  --popover-foreground: var(--color-ink);
+  --primary: var(--color-brand-600);
+  --primary-foreground: #ffffff;
+  --secondary: var(--color-surface-card);
+  --secondary-foreground: var(--color-neutral-800);
+  --muted: var(--color-surface-subtle);
+  --muted-foreground: var(--color-ink-muted);
+  --accent: var(--color-surface-subtle);
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-danger-700);
+  --border: var(--color-line);
+  --input: var(--color-line-strong);
+  --ring: var(--color-line-focus);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-card);
+  --radius-lg: var(--radius-panel);
+}
+
+@layer base {
+  * {
+    @apply border-line;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background: var(--color-surface-app);
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100vh;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-line-focus);
+    outline-offset: 2px;
+  }
+}
+
+@utility identifier {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@utility amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

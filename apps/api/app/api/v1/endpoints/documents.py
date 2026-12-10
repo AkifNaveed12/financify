@@ -10,7 +10,13 @@ from app.core.security import Principal, get_principal
 from app.db import models as m
 from app.db.session import get_db
 from app.schemas.common import DataResponse, DocumentType, ListResponse
-from app.schemas.resources import Document, DocumentDetail, DownloadLink
+from app.schemas.resources import (
+    Document,
+    DocumentDetail,
+    DocumentRecord,
+    DocumentSheet,
+    DownloadLink,
+)
 from app.services import storage
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -63,13 +69,33 @@ def list_documents(request: Request, page: Page = Depends(page_params),
 def get_document(request: Request, document_id: UUID, p: Principal = Depends(get_principal),
                  db: Session = Depends(get_db)):
     d = _owned(db, p, document_id)
-    inv_ids = db.scalars(select(m.Invoice.id).where(m.Invoice.document_id == d.id)).all()
-    cn_ids = db.scalars(select(m.CreditNote.id).where(m.CreditNote.document_id == d.id)).all()
+    invs = db.scalars(select(m.Invoice).where(m.Invoice.document_id == d.id)
+                      .order_by(m.Invoice.source_row.nulls_last(), m.Invoice.invoice_number)).all()
+    cns = db.scalars(select(m.CreditNote).where(m.CreditNote.document_id == d.id)
+                     .order_by(m.CreditNote.credit_note_number)).all()
+    inv_ids, cn_ids = [i.id for i in invs], [c.id for c in cns]
+    open_ = set(db.scalars(select(m.Finding.invoice_id).where(
+        m.Finding.document_id == d.id, m.Finding.status == "needs_review"))) | set(
+        db.scalars(select(m.Finding.credit_note_id).where(
+            m.Finding.document_id == d.id, m.Finding.status == "needs_review")))
+    records = [DocumentRecord(kind="invoice", record_id=i.id, number=i.invoice_number,
+                              business_unit=(i.raw_extraction or {}).get("entity"),
+                              source_sheet=i.source_sheet, source_row=i.source_row,
+                              total_amount=i.total, currency=i.currency_code,
+                              has_open_findings=i.id in open_) for i in invs]
+    records += [DocumentRecord(kind="credit_note", record_id=c.id, number=c.credit_note_number,
+                               business_unit=(c.raw_extraction or {}).get("entity"),
+                               source_sheet=(c.raw_extraction or {}).get("source_sheet"),
+                               source_row=(c.raw_extraction or {}).get("source_row"),
+                               total_amount=c.total, currency=c.currency_code,
+                               has_open_findings=c.id in open_) for c in cns]
     md = d.metadata_ or {}
+    sheets = [DocumentSheet(sheet=str(x.get("sheet")), role=x.get("role", "ignored"),
+                            rows=x.get("rows", 0)) for x in md.get("sheets", [])]
     return DataResponse(data=DocumentDetail(
         **_doc(d, inv_ids[0] if len(inv_ids) == 1 else None),
         classification_reason=md.get("classification_reason"), credit_note_ids=cn_ids,
-        source_available=True,
+        source_available=True, records=records, sheets=sheets,
         processing_versions={"extraction": md.get("extraction_version", "")}),
         meta=meta(request))
 

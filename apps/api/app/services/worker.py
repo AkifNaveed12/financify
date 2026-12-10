@@ -66,6 +66,12 @@ def run_one(firms: list | None = None) -> bool:
     rid = _claim(firms)
     if rid is None:
         return False
+    process_claimed(rid)
+    return True
+
+
+def process_claimed(rid: uuid.UUID) -> None:
+    """Run one already-claimed job; any error ends it as failed with a report."""
     with Session(get_engine()) as db:
         try:
             process_run(db, rid)
@@ -73,7 +79,6 @@ def run_one(firms: list | None = None) -> bool:
             log.exception("run_failed run=%s", rid)
             fail_run(db, rid, "Processing failed because of an internal error. "
                               "Please try again; if it repeats, contact support.")
-    return True
 
 
 def drain(firms: list) -> int:

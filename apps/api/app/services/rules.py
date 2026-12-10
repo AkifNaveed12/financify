@@ -112,6 +112,11 @@ class Result:
         return f"{self.rule_id}:{self.rule.version}:{key}:{extra}"
 
 
+def _amt(v) -> str:
+    """Amount for prose: 2 decimals with thousands separators (stored values stay exact)."""
+    return f"{q2(v):,.2f}"
+
+
 def _s(v) -> str | None:
     return None if v is None else str(v)
 
@@ -182,9 +187,9 @@ def check_lines(r: Record) -> list[Result]:
                        {"line_number": ln.line_number, "quantity": ln.quantity,
                         "unit_price": ln.unit_price, "discount": ln.discount_amount,
                         "tax_rate_pct": ln.tax_rate},
-                       f"Line {ln.line_number} amount is {q2(ln.line_total)} but quantity x "
+                       f"Line {ln.line_number} amount is {_amt(ln.line_total)} but quantity x "
                        f"unit price{' + stated tax' if ln.amount_includes_tax else ''} gives "
-                       f"{q2(expected)}.")
+                       f"{_amt(expected)}.")
         res.inputs["line_number"] = str(ln.line_number)
         out.append(res)
     return out
@@ -198,7 +203,7 @@ def check_subtotal(r: Record) -> Result:
         return _ne("ARITH_SUBTOTAL_001", r, "A line has no computable net amount.")
     s = sum(nets, ZERO)
     return _compare("ARITH_SUBTOTAL_001", r, s, r.subtotal, {"line_count": len(nets)},
-                    f"Lines sum to {q2(s)} but the subtotal is {q2(r.subtotal)}.")
+                    f"Lines sum to {_amt(s)} but the subtotal is {_amt(r.subtotal)}.")
 
 
 def check_tax(r: Record) -> Result:
@@ -213,7 +218,7 @@ def check_tax(r: Record) -> Result:
             return Result("ARITH_TAX_001", "passed", r, expected=ZERO, observed=None)
         return _ne("ARITH_TAX_001", r, "Tax total not stated on the document.")
     return _compare("ARITH_TAX_001", r, s, r.tax_total, {"line_count": len(taxes)},
-                    f"Line tax sums to {q2(s)} but the tax total is {q2(r.tax_total)}.")
+                    f"Line tax sums to {_amt(s)} but the tax total is {_amt(r.tax_total)}.")
 
 
 def check_total(r: Record) -> Result:
@@ -231,8 +236,8 @@ def check_total(r: Record) -> Result:
     return _compare("ARITH_TOTAL_001", r, exp, r.total,
                     {"subtotal": r.subtotal, "discount_total": r.discount_total,
                      "tax_total": tax},
-                    f"Subtotal {q2(r.subtotal)} - discount {q2(disc)} + tax {q2(tax)} = "
-                    f"{q2(exp)}, but the total is {q2(r.total)}.")
+                    f"Subtotal {_amt(r.subtotal)} - discount {_amt(disc)} + tax {_amt(tax)} = "
+                    f"{_amt(exp)}, but the total is {_amt(r.total)}.")
 
 
 def check_paid(r: Record) -> Result:
@@ -242,7 +247,7 @@ def check_paid(r: Record) -> Result:
         return _ne("PAY_PAID_001", r, "Individual payments not listed.")
     s = sum((p.amount for p in r.payments), ZERO)
     return _compare("PAY_PAID_001", r, s, r.amount_paid, {"payment_count": len(r.payments)},
-                    f"Listed payments sum to {q2(s)} but amount paid is {q2(r.amount_paid)}.")
+                    f"Listed payments sum to {_amt(s)} but amount paid is {_amt(r.amount_paid)}.")
 
 
 def check_balance(r: Record, credits: list[Record]) -> Result:
@@ -266,8 +271,8 @@ def check_balance(r: Record, credits: list[Record]) -> Result:
     res = _compare("PAY_BALANCE_001", r, exp, r.outstanding,
                    {"total": r.total, "amount_paid": paid, "credits": cred,
                     "credit_basis": basis, "linked_credit_notes": len(credits)},
-                   f"Total {q2(r.total)} - paid {q2(paid)} - credits {q2(cred)} = "
-                   f"{q2(exp)}, but the reported balance is {q2(r.outstanding)}.")
+                   f"Total {_amt(r.total)} - paid {_amt(paid)} - credits {_amt(cred)} = "
+                   f"{_amt(exp)}, but the reported balance is {_amt(r.outstanding)}.")
     res.related = credits
     return res
 
@@ -281,8 +286,8 @@ def check_overpayment(r: Record, credits: list[Record]) -> Result:
     if applied <= r.total:
         return Result("PAY_OVER_001", "passed", r)
     return Result("PAY_OVER_001", "failed", r, title=f"Payments exceed total: {_label(r)}",
-                  summary=f"Paid {q2(r.amount_paid)} plus linked credits exceed the total "
-                          f"{q2(r.total)}.", expected=q2(r.total), observed=q2(applied),
+                  summary=f"Paid {_amt(r.amount_paid)} plus linked credits exceed the total "
+                          f"{_amt(r.total)}.", expected=q2(r.total), observed=q2(applied),
                   inputs={"amount_paid": str(r.amount_paid)}, related=credits)
 
 
@@ -305,8 +310,8 @@ def check_credit_exceeds(inv: Record, credits: list[Record]) -> Result:
     if s <= inv.total:
         return Result("CN_EXCEED_001", "passed", inv)
     return Result("CN_EXCEED_001", "failed", inv, title=f"Credits exceed total: {_label(inv)}",
-                  summary=f"Linked credit notes total {q2(s)}, more than the invoice total "
-                          f"{q2(inv.total)}.", expected=q2(inv.total), observed=q2(s),
+                  summary=f"Linked credit notes total {_amt(s)}, more than the invoice total "
+                          f"{_amt(inv.total)}.", expected=q2(inv.total), observed=q2(s),
                   related=credits)
 
 
@@ -381,8 +386,8 @@ def check_credit_applied(inv: Record, credits: list[Record]) -> list[Result]:
             continue
         res = _compare("CN_APPLIED_001", inv, c.total, amt,
                        {"credit_note": cn_no, "line_number": cn_no},
-                       f"Invoice shows credit {q2(amt)} from {cn_no}, but that credit note "
-                       f"totals {q2(c.total)}.")
+                       f"Invoice shows credit {_amt(amt)} from {cn_no}, but that credit note "
+                       f"totals {_amt(c.total)}.")
         res.related = [c]
         out.append(res)
     return out
@@ -482,10 +487,10 @@ def check_tax_periods(tax_rows: list[Record], records: list[Record]) -> list[Res
                     out.append(Result(
                         "TAX_INPUT_SPIKE_001", "needs_review", t,
                         title=f"Input tax spike: {label}",
-                        summary=(f"Input tax claimed for {label} is {q2(t.tax_total)}, more "
-                                 f"than {TAX_SPIKE_FACTOR} times the median {med} of the other "
-                                 f"{len(others)} periods. Check the purchase invoices behind "
-                                 "this claim."),
+                        summary=(f"Input tax claimed for {label} is {_amt(t.tax_total)}, "
+                                 f"more than {TAX_SPIKE_FACTOR} times the median {_amt(med)} "
+                                 f"of the other {len(others)} periods. Check the purchase "
+                                 "invoices behind this claim."),
                         expected=med, observed=q2(t.tax_total), inputs=inputs))
                 else:
                     out.append(Result("TAX_INPUT_SPIKE_001", "passed", t, inputs=inputs))
@@ -500,9 +505,9 @@ def check_tax_periods(tax_rows: list[Record], records: list[Record]) -> list[Res
                 out.append(Result(
                     "TAX_INPUT_OUTPUT_001", "needs_review", t,
                     title=f"Input tax exceeds output tax: {label}",
-                    summary=(f"Input tax claimed for {label} is {q2(t.tax_total)}, but output "
+                    summary=(f"Input tax claimed for {label} is {_amt(t.tax_total)}, but output "
                              f"tax on that period's sales invoices (net of credit notes) is "
-                             f"{otax}. Confirm the purchases and whether a carry-forward or "
+                             f"{_amt(otax)}. Confirm the purchases and whether a carry-forward or "
                              "refund position is expected."),
                     expected=otax, observed=q2(t.tax_total), inputs=inputs))
             else:

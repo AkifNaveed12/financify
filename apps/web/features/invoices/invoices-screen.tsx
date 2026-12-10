@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Input } from "@/components/ui/input";
 import { useBusinessContext } from "@/hooks/use-business-context";
 import { useListState } from "@/hooks/use-list-state";
+import type { InvoiceSummary } from "@/lib/api/contract";
 import { processingStatus } from "@/lib/status";
 import { useInvoices } from "./queries";
 
@@ -51,13 +52,12 @@ export function InvoicesScreen() {
           </div>
         </div>
         <FilterSelect
-          label="Reconciliation"
+          label="Review status"
           value={filters.reconciliation_status}
           onChange={(v) => setFilter("reconciliation_status", v)}
           options={[
-            { value: "reconciled", label: "Reconciled" },
-            { value: "mismatch", label: "Mismatch" },
-            { value: "not_evaluated", label: "Not evaluated" },
+            { value: "has_findings", label: "Needs review" },
+            { value: "no_findings", label: "No open findings" },
           ]}
         />
         {(["date_from", "date_to"] as const).map((k) => (
@@ -85,11 +85,14 @@ export function InvoicesScreen() {
               </Link>
             ),
           },
+          ...((query.data?.data ?? []).some((i) => i.business_unit)
+            ? [{ id: "unit", header: "Business", cell: (i: InvoiceSummary) => i.business_unit ?? <NotAvailable />, hideBelow: "md" as const }]
+            : []),
           { id: "date", header: "Date", cell: (i) => <DateDisplay value={i.invoice_date} /> },
           { id: "party", header: "Customer", cell: (i) => i.customer_name ?? i.supplier_name ?? <NotAvailable />, hideBelow: "lg" },
           { id: "total", header: "Total", align: "right", cell: (i) => <Money amount={i.total_amount} currency={i.currency} mono /> },
           { id: "outstanding", header: "Outstanding", align: "right", cell: (i) => <Money amount={i.outstanding_amount} currency={i.currency} mono />, hideBelow: "xl" },
-          { id: "recon", header: "Reconciliation", cell: (i) => <StatusBadge view={processingStatus(i.reconciliation_status)} /> },
+          { id: "recon", header: "Review status", cell: (i) => <StatusBadge view={processingStatus(i.reconciliation_status)} /> },
         ]}
         mobileCard={(i) => (
           <Link href={href(i.invoice_id)} className="flex items-start justify-between gap-4 px-4 py-3.5 hover:bg-surface-subtle/60">

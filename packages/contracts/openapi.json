@@ -778,6 +778,22 @@
             "title": "Processing Versions",
             "type": "object"
           },
+          "records": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocumentRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "sheets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocumentSheet"
+            },
+            "title": "Sheets",
+            "type": "array"
+          },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
@@ -811,6 +827,124 @@
           "source_available"
         ],
         "title": "DocumentDetail",
+        "type": "object"
+      },
+      "DocumentRecord": {
+        "description": "An invoice or credit note extracted from this document.",
+        "properties": {
+          "business_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Unit"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "has_open_findings": {
+            "default": false,
+            "title": "Has Open Findings",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "invoice",
+              "credit_note"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "source_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Row"
+          },
+          "source_sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sheet"
+          },
+          "total_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Amount"
+          }
+        },
+        "required": [
+          "kind",
+          "record_id"
+        ],
+        "title": "DocumentRecord",
+        "type": "object"
+      },
+      "DocumentSheet": {
+        "properties": {
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "sheet": {
+            "title": "Sheet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet",
+          "role",
+          "rows"
+        ],
+        "title": "DocumentSheet",
         "type": "object"
       },
       "DocumentType": {
@@ -1721,6 +1855,17 @@
             ],
             "title": "Amount Paid"
           },
+          "business_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Unit"
+          },
           "credit_applied": {
             "anyOf": [
               {
@@ -1859,6 +2004,28 @@
               }
             ],
             "title": "Reconciliation Status"
+          },
+          "source_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Row"
+          },
+          "source_sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sheet"
           },
           "subtotal": {
             "anyOf": [
@@ -2040,6 +2207,17 @@
             ],
             "title": "Amount Paid"
           },
+          "business_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Unit"
+          },
           "credit_applied": {
             "anyOf": [
               {
@@ -2124,6 +2302,28 @@
               }
             ],
             "title": "Reconciliation Status"
+          },
+          "source_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Row"
+          },
+          "source_sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sheet"
           },
           "subtotal": {
             "anyOf": [
@@ -5563,7 +5763,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^has_findings$",
+                  "pattern": "^(has_findings|no_findings)$",
                   "type": "string"
                 },
                 {

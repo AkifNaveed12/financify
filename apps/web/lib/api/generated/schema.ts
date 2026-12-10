@@ -664,12 +664,64 @@ export interface components {
             processing_versions: {
                 [key: string]: string;
             };
+            /**
+             * Records
+             * @default []
+             */
+            records: components["schemas"]["DocumentRecord"][];
+            /**
+             * Sheets
+             * @default []
+             */
+            sheets: components["schemas"]["DocumentSheet"][];
             /** Size Bytes */
             size_bytes: number;
             /** Source Available */
             source_available: boolean;
             /** Upload Id */
             upload_id?: string | null;
+        };
+        /**
+         * DocumentRecord
+         * @description An invoice or credit note extracted from this document.
+         */
+        DocumentRecord: {
+            /** Business Unit */
+            business_unit?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Has Open Findings
+             * @default false
+             */
+            has_open_findings: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "invoice" | "credit_note";
+            /** Number */
+            number?: string | null;
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Source Row */
+            source_row?: number | null;
+            /** Source Sheet */
+            source_sheet?: string | null;
+            /** Total Amount */
+            total_amount?: string | null;
+        };
+        /** DocumentSheet */
+        DocumentSheet: {
+            /** Role */
+            role: string;
+            /** Rows */
+            rows: number;
+            /** Sheet */
+            sheet: string;
         };
         /**
          * DocumentType
@@ -960,6 +1012,8 @@ export interface components {
         InvoiceDetail: {
             /** Amount Paid */
             amount_paid?: string | null;
+            /** Business Unit */
+            business_unit?: string | null;
             /** Credit Applied */
             credit_applied?: string | null;
             /**
@@ -1010,6 +1064,10 @@ export interface components {
             payment_references: string[];
             /** Reconciliation Status */
             reconciliation_status?: string | null;
+            /** Source Row */
+            source_row?: number | null;
+            /** Source Sheet */
+            source_sheet?: string | null;
             /** Subtotal */
             subtotal?: string | null;
             /** Supplier Name */
@@ -1049,6 +1107,8 @@ export interface components {
         InvoiceSummary: {
             /** Amount Paid */
             amount_paid?: string | null;
+            /** Business Unit */
+            business_unit?: string | null;
             /** Credit Applied */
             credit_applied?: string | null;
             /** Currency */
@@ -1075,6 +1135,10 @@ export interface components {
             outstanding_amount?: string | null;
             /** Reconciliation Status */
             reconciliation_status?: string | null;
+            /** Source Row */
+            source_row?: number | null;
+            /** Source Sheet */
+            source_sheet?: string | null;
             /** Subtotal */
             subtotal?: string | null;
             /** Supplier Name */

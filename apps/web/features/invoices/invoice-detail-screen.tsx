@@ -59,10 +59,20 @@ export function InvoiceDetailScreen({ invoiceId }: { invoiceId: string }) {
                   <DefinitionList
                     items={[
                       { label: "Invoice date", value: <DateDisplay value={inv.invoice_date} /> },
+                      ...(inv.business_unit ? [{ label: "Business", value: <span className="identifier">{inv.business_unit}</span> }] : []),
+                      {
+                        label: "Source",
+                        value:
+                          inv.source_sheet || inv.source_row != null
+                            ? [inv.source_sheet && inv.source_sheet !== "csv" && `Sheet '${inv.source_sheet}'`, inv.source_row != null && `row ${inv.source_row}`]
+                                .filter(Boolean)
+                                .join(", ")
+                            : null,
+                      },
                       { label: "Supplier", value: inv.supplier_name },
                       { label: "Customer", value: inv.customer_name },
                       { label: "Currency", value: <span className="identifier">{inv.currency}</span> },
-                      { label: "Credit reference", value: inv.credit_reference_status ? <StatusBadge view={processingStatus(inv.credit_reference_status)} icon={false} /> : null },
+                      { label: "Credit reference", value: processingStatus(inv.credit_reference_status)?.label ?? null },
                     ]}
                   />
                 </Section>

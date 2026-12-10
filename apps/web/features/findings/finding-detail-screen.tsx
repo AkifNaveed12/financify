@@ -21,8 +21,21 @@ import { ReviewPanel } from "./review-panel";
 
 const ACTION_LABEL: Record<string, string> = { mark_reviewed: "Marked reviewed", accept: "Accepted", dismiss: "Dismissed", resolve: "Resolved" };
 
+/** Decimal strings get thousands separators with their decimals kept exactly (no float maths). */
+const NUMERIC = /^(-?)(\d+)(\.\d+)?$/;
+const groupDigits = (text: string) => {
+  const m = NUMERIC.exec(text);
+  return m ? `${m[1]}${m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${m[3] ?? ""}` : text;
+};
+
 const show = (v: unknown): React.ReactNode =>
-  v == null ? null : typeof v === "object" ? <pre className="identifier whitespace-pre-wrap text-caption">{JSON.stringify(v, null, 2)}</pre> : String(v);
+  v == null ? null : typeof v === "object" ? (
+    <pre className="identifier whitespace-pre-wrap text-caption">{JSON.stringify(v, null, 2)}</pre>
+  ) : NUMERIC.test(String(v)) ? (
+    <span className="amount">{groupDigits(String(v))}</span>
+  ) : (
+    String(v)
+  );
 
 export function FindingDetailScreen({ findingId }: { findingId: string }) {
   const query = useFinding(findingId);

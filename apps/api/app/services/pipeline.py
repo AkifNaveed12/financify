@@ -182,7 +182,7 @@ def _s(v):
 
 
 def accept_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str, bytes]],
-                  source_label: str | None):
+                  source_label: str | None, claimed: bool = False):
     """Validate, de-duplicate and store the files, then queue the run for the worker.
 
     Returns (run, accepted_documents, rejected). When every file is a duplicate nothing is
@@ -190,7 +190,11 @@ def accept_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[
     """
     s = get_settings()
     run = m.AnalysisRun(firm_id=biz.firm_id, business_id=biz.id, initiated_by=p.user_id,
-                        status="queued", stage="queued", pipeline_version=PIPELINE_VERSION,
+                        # claimed=True: the caller processes it now (no worker may take it)
+                        status="running" if claimed else "queued",
+                        stage="extracting" if claimed else "queued",
+                        heartbeat_at=_now() if claimed else None,
+                        pipeline_version=PIPELINE_VERSION,
                         extraction_version=EXTRACTION_VERSION,
                         normalization_version=NORMALIZATION_VERSION,
                         rule_set_version=RULE_SET_VERSION, source_label=source_label,

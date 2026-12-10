@@ -48,6 +48,8 @@ const PROCESSING: Record<string, StatusView> = {
   reconciled: { label: "Reconciled", tone: "success" },
   mismatch: { label: "Reconciliation mismatch", tone: "warning" },
   not_evaluated: { label: "Not evaluated", tone: "neutral" },
+  has_findings: { label: "Needs review", tone: "warning" },
+  no_findings: { label: "No open findings", tone: "success" },
 };
 
 const FINDING_STATUS: Record<FindingStatus, StatusView> = {

@@ -110,11 +110,32 @@ class Document(BaseModel):
     created_at: UtcDateTime
 
 
+class DocumentRecord(BaseModel):
+    """An invoice or credit note extracted from this document."""
+    kind: Literal["invoice", "credit_note"]
+    record_id: UUID
+    number: str | None = None
+    business_unit: str | None = None
+    source_sheet: str | None = None
+    source_row: int | None = None
+    total_amount: Money | None = None
+    currency: Currency | None = None
+    has_open_findings: bool = False
+
+
+class DocumentSheet(BaseModel):
+    sheet: str
+    role: str  # invoices | invoice_lines | input_tax | notes | ignored
+    rows: int
+
+
 class DocumentDetail(Document):
     classification_reason: str | None = None
     credit_note_ids: list[UUID] = []
     source_available: bool
     processing_versions: dict[str, str] = {}
+    records: list[DocumentRecord] = []
+    sheets: list[DocumentSheet] = []
 
 
 # --- Invoices & credit notes ----------------------------------------------------------
@@ -147,6 +168,9 @@ class InvoiceSummary(BaseModel):
     outstanding_amount: Money | None = None
     reconciliation_status: str | None = None
     extraction_status: str
+    business_unit: str | None = None  # business code inside a multi-business workbook
+    source_sheet: str | None = None
+    source_row: int | None = None
 
 
 class CreditNote(BaseModel):

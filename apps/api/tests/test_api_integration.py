@@ -70,6 +70,19 @@ def _cleanup(engine, firms, users):
             cl.request("DELETE", f"/object/{b}", json={"prefixes": paths})
 
 
+def _finish(client, job_id, firm_id) -> dict:
+    """Run our firm's queue, then wait for the job to end: the deployed worker shares this
+    database and may already have picked the job up."""
+    import time
+    worker.drain([firm_id])
+    for _ in range(120):
+        job = client.get(f"/api/v1/jobs/{job_id}").json()["data"]
+        if job["status"] in ("completed", "completed_with_warnings", "needs_review", "failed"):
+            return job
+        time.sleep(1)
+    raise AssertionError(f"job {job_id} did not finish")
+
+
 def _zip(entries: dict) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
@@ -99,8 +112,7 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
     job = client.get(f"/api/v1/jobs/{up['job_id']}").json()["data"]
     assert job["status"] == "queued" and job["progress"] == {"completed_units": 0,
                                                              "total_units": 2}
-    assert worker.drain([pa.firm_id]) == 1
-    job = client.get(f"/api/v1/jobs/{up['job_id']}").json()["data"]
+    job = _finish(client, up["job_id"], pa.firm_id)
     assert job["status"] == "completed_with_warnings" and job["report_id"]
     assert job["progress"] == {"completed_units": 2, "total_units": 2}
     up["report_id"] = job["report_id"]
@@ -136,8 +148,8 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
            b"INV-T-1,Sale Invoice,01 Oct 2026,30 Sep 2026,ACME,1000,160,1200,1200\n")
     r = client.post("/api/v1/uploads", data={"business_id": biz},
                     files=[("files", ("ledger.csv", csv, "text/csv"))])
-    assert r.status_code == 202 and worker.drain([pa.firm_id]) == 1
-    rid = client.get(f"/api/v1/jobs/{r.json()['data']['job_id']}").json()["data"]["report_id"]
+    assert r.status_code == 202
+    rid = _finish(client, r.json()["data"]["job_id"], pa.firm_id)["report_id"]
     fs = client.get("/api/v1/findings", params={"report_id": rid}).json()["data"]
     rules = {f["rule_id"]: f for f in fs}
     assert rules["ARITH_TOTAL_001"]["expected_value"] == "1160.00"
@@ -145,6 +157,14 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
     assert "DATE_ORDER_001" in rules
     fd = client.get(f"/api/v1/findings/{rules['ARITH_TOTAL_001']['finding_id']}").json()["data"]
     assert fd["evidence"][0]["source_row"] == 2 and fd["evidence"][0]["source_sheet"] == "csv"
+    # the invoice list shows the open finding and where the row came from
+    t1 = next(i for i in client.get("/api/v1/invoices", params={"business_id": biz}).json()["data"]
+              if i["invoice_number"] == "INV-T-1")
+    assert t1["reconciliation_status"] == "has_findings" and t1["source_row"] == 2
+    ddoc = client.get(f"/api/v1/documents/{fd['document_id']}").json()["data"]
+    assert [(x["kind"], x["number"], x["has_open_findings"]) for x in ddoc["records"]] == [
+        ("invoice", "INV-T-1", True)]
+    assert ddoc["sheets"][0]["role"] == "invoices"
     assert fd["rule_version"] == "1.0.0" and fd["calculation"]["difference"] == "40.00"
 
     # the report reads as plain language, points at the row, and says what could not run
@@ -207,17 +227,25 @@ def test_rls_blocks_anonymous_role():
 
 def test_failed_processing_ends_as_failed_job_with_report(env, monkeypatch):
     client, current, (pa, _) = env
-    biz = client.post("/api/v1/businesses", json={"name": "Crash Co"}).json()["data"]
+    biz_id = client.post("/api/v1/businesses", json={"name": "Crash Co"}).json()["data"][
+        "business_id"]
+    from sqlalchemy.orm import Session
+
+    from app.db import models as m
+    from app.db.session import get_engine
     from app.services import pipeline
 
     def boom(*a, **k):
         raise RuntimeError("extractor crashed")
     monkeypatch.setattr(pipeline, "_extract", boom)
     csv = b"Invoice #,Date,net_pkr,tax_pkr,total_pkr\nINV-X-1,01 Oct 2026,100,16,116\n"
-    r = client.post("/api/v1/uploads", data={"business_id": biz["business_id"]},
-                    files=[("files", ("crash.csv", csv, "text/csv"))])
-    assert r.status_code == 202 and worker.drain([pa.firm_id]) == 1
-    job = client.get(f"/api/v1/jobs/{r.json()['data']['job_id']}").json()["data"]
+    # created already claimed (running, fresh heartbeat) so the deployed worker never takes it
+    with Session(get_engine()) as db:
+        run, docs, _ = pipeline.accept_upload(db, pa, db.get(m.Business, biz_id),
+                                              [("crash.csv", csv)], None, claimed=True)
+        rid = run.id
+    worker.process_claimed(rid)
+    job = client.get(f"/api/v1/jobs/{rid}").json()["data"]
     assert job["status"] == "failed" and job["error"]["code"] == "PROCESSING_FAILED"
     assert "extractor crashed" not in job["error"]["message"]  # no internals leak
     rep = client.get(f"/api/v1/reports/{job['report_id']}").json()["data"]

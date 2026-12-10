@@ -33,21 +33,18 @@ def _summary(inv: m.Invoice, paid: Decimal | None, credits: Decimal | None,
                 currency=inv.currency_code, subtotal=inv.subtotal, tax_amount=inv.tax_total,
                 total_amount=inv.total, amount_paid=paid, credit_applied=credits,
                 outstanding_amount=inv.outstanding_reported, reconciliation_status=recon,
+                business_unit=(inv.raw_extraction or {}).get("entity"),
+                source_sheet=inv.source_sheet, source_row=inv.source_row,
                 extraction_status="completed_with_warnings"
                 if (inv.raw_extraction or {}).get("warnings") else "completed")
 
 
 def _recon_status(db: Session, ids: list) -> dict:
-    """'has_findings' if any open payment/credit finding exists for the invoice, else
-    'reconciled' only when the balance rule actually passed; otherwise 'not_evaluated'."""
-    out = {}
-    rows = db.execute(select(m.Finding.invoice_id, m.Finding.category).where(
-        m.Finding.invoice_id.in_(ids),
-        m.Finding.category.in_(["payment_reconciliation", "credit_note_reconciliation"]))).all()
-    flagged = {r[0] for r in rows}
-    for i in ids:
-        out[i] = "has_findings" if i in flagged else None
-    return out
+    """'has_findings' when any finding on the invoice still needs a decision, else
+    'no_findings' (the checks ran and raised nothing open for this invoice)."""
+    flagged = set(db.scalars(select(m.Finding.invoice_id).where(
+        m.Finding.invoice_id.in_(ids), m.Finding.status == "needs_review")))
+    return {i: "has_findings" if i in flagged else "no_findings" for i in ids}
 
 
 def _owned(db: Session, p: Principal, invoice_id: UUID) -> m.Invoice:
@@ -62,7 +59,8 @@ def list_invoices(request: Request, page: Page = Depends(page_params),
                   business_id: UUID | None = None, upload_id: UUID | None = None,
                   date_from: date | None = None, date_to: date | None = None,
                   search: str | None = Query(None, max_length=100),
-                  reconciliation_status: str | None = Query(None, pattern="^has_findings$"),
+                  reconciliation_status: str | None = Query(
+                      None, pattern="^(has_findings|no_findings)$"),
                   p: Principal = Depends(get_principal), db: Session = Depends(get_db)):
     q = select(m.Invoice).where(m.Invoice.firm_id == p.firm_id)
     if business_id:
@@ -79,8 +77,10 @@ def list_invoices(request: Request, page: Page = Depends(page_params),
                         m.Invoice.customer_name.ilike(like),
                         m.Invoice.supplier_name.ilike(like)))
     if reconciliation_status:
-        q = q.where(m.Invoice.id.in_(select(m.Finding.invoice_id).where(
-            m.Finding.category.in_(["payment_reconciliation", "credit_note_reconciliation"]))))
+        open_ids = select(m.Finding.invoice_id).where(m.Finding.invoice_id.is_not(None),
+                                                      m.Finding.status == "needs_review")
+        q = q.where(m.Invoice.id.in_(open_ids) if reconciliation_status == "has_findings"
+                    else m.Invoice.id.not_in(open_ids))
     rows = db.scalars(q.order_by(m.Invoice.issue_date.desc().nulls_last(), m.Invoice.id)
                       .offset(page.offset).limit(page.limit + 1)).all()
     rows, pg = paginate(rows, page)

@@ -5,7 +5,9 @@ from urllib.parse import quote
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
+_PARENTS = Path(__file__).resolve().parents
+# repo-root .env for local dev; absent (and not needed) inside the container
+_ROOT_ENV = _PARENTS[4] / ".env" if len(_PARENTS) > 4 else Path(".env")
 
 
 def normalize_db_url(url: str) -> str:

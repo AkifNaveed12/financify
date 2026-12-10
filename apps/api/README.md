@@ -7,9 +7,11 @@ FastAPI backend. Owner: Akif. The frontend consumes `packages/contracts/openapi.
 ```bash
 cd apps/api
 python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"   # Windows; use .venv/bin on Linux/macOS
-cp .env.example .env
+cp .env.example .env    # or rely on the repo-root .env
 .venv/Scripts/uvicorn app.main:app --reload                       # http://localhost:8000/docs
-.venv/Scripts/pytest -q
+.venv/Scripts/alembic upgrade head                            # apply migrations
+.venv/Scripts/python scripts/train_anomaly_model.py               # build the ML artifact locally
+.venv/Scripts/pytest -q                                           # DB tests run when DATABASE_URL is set
 .venv/Scripts/python scripts/export_openapi.py                    # refresh the contract snapshot
 ```
 
@@ -23,13 +25,53 @@ cp .env.example .env
   Timestamps = ISO 8601 UTC with `Z`.
 - Endpoints not built yet return **501 `NOT_IMPLEMENTED`** — render an "unavailable" state, never mock data.
 
-## Status by endpoint
+## Authentication
 
-| Endpoint | Status |
+Every `/api/v1/*` call needs `Authorization: Bearer <token>`:
+
+- **Supabase Auth (recommended)**: sign in with `@supabase/supabase-js` in the browser and send
+  `session.access_token`. The API verifies it with Supabase. On first sign-in it creates the user
+  plus a personal workspace firm (owner role).
+- **Demo token**: the `DEMO_API_TOKEN` server secret maps to one shared "Demo Workspace". Only for
+  demos with synthetic data. Keep it out of `NEXT_PUBLIC_*` and out of committed code; for the
+  browser, use Supabase Auth or proxy through a Next.js server route.
+
+The frontend only needs `NEXT_PUBLIC_SUPABASE_URL` and the **anon/publishable** key for login. It
+never needs the service-role key.
+
+## Status by endpoint (all live)
+
+| Endpoint | Notes |
 |---|---|
-| `GET /health` | live |
-| `GET /ready` | live; returns 503 until DB + storage are configured (Phase 2) |
-| businesses, uploads, jobs, documents, invoices, findings, reports | contract only → 501 |
+| `GET /health`, `GET /ready` | ready = DB + storage reachable |
+| `GET /api/v1/meta` | limits, supported types, capabilities |
+| `GET/POST /businesses`, `GET/PATCH /businesses/{id}` | firm-scoped |
+| `POST /uploads` | **synchronous**: returns 200 with `report_id` once analysis has finished; `job_id` is always null (no job polling) |
+| `GET /uploads/{id}` | upload = analysis run |
+| `GET /documents`, `/documents/{id}`, `/documents/{id}/download` | download = 120 s signed URL |
+| `GET /invoices`, `/invoices/{id}`, `GET /credit-notes` | money as decimal strings |
+| `GET /findings`, `/findings/{id}`, `POST /findings/{id}/review` | review history is append-only |
+| `GET /reports`, `/reports/{id}` | persisted run results, limitations, per-rule evaluation counts |
+| `POST /analysis/{report_id}/explanations` | inline LLM explanation (Gemini → Groq), validated; `unavailable` when it fails |
+| `GET /reports/{id}/export` | **501**, not built (P1) |
+| jobs, job cancel, regulatory sources | not built (no worker, no verified RAG corpus) |
+
+## What the pipeline does
+
+1. Validate: real file-type sniffing, size limits, ZIP traversal/nesting/bomb checks, SHA-256,
+   duplicate rejection within the business.
+2. Store: private bucket `documents`, opaque keys `firms/{firm}/businesses/{biz}/documents/{id}/...`.
+3. Extract: pdfplumber adapter for the supplied invoice/credit-note layout; pandas/openpyxl for
+   workbooks and CSV with header detection and the alias map in `extract_tabular.py`. Unknown
+   layouts and scanned PDFs are marked `needs_review`, never guessed.
+4. Normalize to canonical records with provenance (raw values, sheet/row/page, mapping decisions).
+   Credit notes are stored as positive magnitudes; the source sign is kept in provenance.
+5. Rules `ruleset-1.0.0` (`app/services/rules.py`): Decimal, ROUND_HALF_UP to 0.01, exact match.
+   Missing inputs give `not_evaluated`. Credit notes are linked only by explicit reference.
+6. ML: Isolation Forest over business-month features, for months with at least 5 invoices only.
+   Trained on synthetic data at image build. Findings are `statistical_anomaly` /
+   `unsupervised_model`, severity `low`. Metrics in `model_runs.metrics` are synthetic-only.
+7. Report: counts, warnings, rejected files, rule evaluation stats, limitations, model run IDs.
 
 ## Spec conflicts found (not silently resolved)
 
@@ -47,8 +89,14 @@ cp .env.example .env
 7. **Business fields** — DB `legal_name/industry/currency_code`; API `name/sector/currency`
    (mapping planned in the API layer, not a conflict in meaning).
 
-Items 3–6 need one agreed answer before the Phase 2 migration; the API layer will map DB values to the
-API enums until then.
+**Resolution applied in migration 0001:** the DB uses the **API** enums for findings
+(source_type, severity without `critical`, status with `reviewed`) and review actions, and typed
+FKs (`document_id`, `invoice_id`, `credit_note_id`) instead of the polymorphic `subject_id`. The
+API `document_type` enum gained `spreadsheet` (additive) for workbook/CSV documents.
+`documents.analysis_run_id` is the public `upload_id`. Not built: `extraction_runs` and
+`extracted_fields` tables. Field-level provenance lives in `invoices.raw_extraction` and
+`documents.metadata`. LangChain/LangGraph are not used: the pipeline is linear and the two
+providers are called through a small adapter in `app/services/explain.py`.
 
 ## Environment variables
 

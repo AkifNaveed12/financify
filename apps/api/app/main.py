@@ -15,7 +15,8 @@ def create_app() -> FastAPI:
                   description="AI-assisted financial review. Not an FBR product; findings are "
                               "review signals, not legal or fraud determinations.")
     app.add_middleware(RequestIdMiddleware)
-    app.add_middleware(CORSMiddleware, allow_origins=s.cors_origin_list, allow_credentials=True,
+    app.add_middleware(CORSMiddleware, allow_origins=s.cors_origin_list,
+                       allow_origin_regex=s.cors_origin_regex or None, allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"],
                        expose_headers=["X-Request-ID"])
     register_exception_handlers(app)

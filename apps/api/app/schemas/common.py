@@ -27,6 +27,7 @@ class Strict(BaseModel):
 class DocumentType(StrEnum):
     invoice = "invoice"
     credit_note = "credit_note"
+    spreadsheet = "spreadsheet"  # workbook/CSV holding many records (additive, see README)
     unknown = "unknown"
 
 

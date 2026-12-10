@@ -1,23 +1,90 @@
-from datetime import date
+from datetime import date, datetime, time
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.api.deps import Page, page_params
-from app.core.exceptions import not_implemented
+from app.api.deps import Page, meta, page_params, paginate
+from app.core.exceptions import ApiError, not_implemented
+from app.core.security import Principal, get_principal
+from app.db import models as m
+from app.db.session import get_db
 from app.schemas.common import DataResponse, ListResponse, ReportStatus
-from app.schemas.resources import ReportDetail, ReportSummary
+from app.schemas.resources import (
+    BusinessRef,
+    Period,
+    RejectedFile,
+    ReportCounts,
+    ReportDetail,
+    ReportSummary,
+)
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
 
+def _status(run: m.AnalysisRun) -> str:
+    return run.status if run.status in ReportStatus.__members__ else "failed"
+
+
+def _owned(db: Session, p: Principal, report_id: UUID) -> m.Report:
+    r = db.get(m.Report, report_id)
+    if r is None or r.firm_id != p.firm_id:
+        raise ApiError(404, "NOT_FOUND", "Report not found.")
+    return r
+
+
 @router.get("", response_model=ListResponse[ReportSummary])
-def list_reports(page: Page = Depends(page_params), business_id: UUID | None = None,
-                 status: ReportStatus | None = None, date_from: date | None = None,
-                 date_to: date | None = None):
-    raise not_implemented("Report listing")
+def list_reports(request: Request, page: Page = Depends(page_params),
+                 business_id: UUID | None = None, status: ReportStatus | None = None,
+                 date_from: date | None = None, date_to: date | None = None,
+                 p: Principal = Depends(get_principal), db: Session = Depends(get_db)):
+    q = (select(m.Report, m.AnalysisRun, m.Business)
+         .join(m.AnalysisRun, m.AnalysisRun.id == m.Report.analysis_run_id)
+         .join(m.Business, m.Business.id == m.Report.business_id)
+         .where(m.Report.firm_id == p.firm_id))
+    if business_id:
+        q = q.where(m.Report.business_id == business_id)
+    if status:
+        q = q.where(m.AnalysisRun.status == status.value)
+    if date_from:
+        q = q.where(m.Report.created_at >= datetime.combine(date_from, time.min))
+    if date_to:
+        q = q.where(m.Report.created_at <= datetime.combine(date_to, time.max))
+    rows = db.execute(q.order_by(m.Report.created_at.desc(), m.Report.id)
+                      .offset(page.offset).limit(page.limit + 1)).all()
+    rows, pg = paginate(rows, page)
+    return ListResponse(data=[ReportSummary(
+        report_id=r.id, business=BusinessRef(business_id=b.id,
+                                             name=b.display_name or b.legal_name),
+        status=_status(run), created_at=r.created_at) for r, run, b in rows],
+        pagination=pg, meta=meta(request))
 
 
 @router.get("/{report_id}", response_model=DataResponse[ReportDetail])
-def get_report(report_id: UUID):
-    raise not_implemented("Report detail")
+def get_report(request: Request, report_id: UUID, p: Principal = Depends(get_principal),
+               db: Session = Depends(get_db)):
+    r = _owned(db, p, report_id)
+    run = db.get(m.AnalysisRun, r.analysis_run_id)
+    b = db.get(m.Business, r.business_id)
+    s = r.summary or {}
+    docs = db.scalars(select(m.AnalysisDocument.document_id)
+                      .where(m.AnalysisDocument.analysis_run_id == run.id)).all()
+    return DataResponse(data=ReportDetail(
+        report_id=r.id, business=BusinessRef(business_id=b.id,
+                                             name=b.display_name or b.legal_name),
+        status=_status(run), created_at=r.created_at, period=Period(**s.get("period", {})),
+        summary=ReportCounts(**{k: s.get(k, 0) for k in ReportCounts.model_fields}),
+        data_quality_warnings=s.get("data_quality_warnings", []),
+        limitations=s.get("limitations", []), rule_set_version=run.rule_set_version,
+        model_run_ids=s.get("model_run_ids", []),
+        rejected_files=[RejectedFile(**x) for x in s.get("rejected_files", [])],
+        rule_evaluations=s.get("rule_evaluations", {}), pipeline_version=run.pipeline_version,
+        document_ids=docs), meta=meta(request))
+
+
+@router.get("/{report_id}/export")
+def export_report(report_id: UUID, p: Principal = Depends(get_principal),
+                  db: Session = Depends(get_db)):
+    _owned(db, p, report_id)
+    raise not_implemented("Report export")

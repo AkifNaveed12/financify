@@ -1,0 +1,177 @@
+"""End-to-end against the configured Supabase DB + storage. Each run uses two fresh firms
+and deletes everything it created. Skipped when DATABASE_URL is not configured."""
+import io
+import uuid
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import exc as sa_exc
+from sqlalchemy import text
+
+from app.core.config import get_settings
+from app.core.security import Principal, get_principal
+from app.main import app
+
+pytestmark = pytest.mark.skipif(not get_settings().database_url, reason="no DATABASE_URL")
+FX = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(scope="module")
+def env():
+    from sqlalchemy.orm import Session
+
+    from app.db import models as m
+    from app.db.session import get_engine
+
+    tag = uuid.uuid4().hex[:8]
+    with Session(get_engine()) as db:
+        ps = []
+        for name in ("a", "b"):
+            f = m.Firm(name=f"pytest-{name}", slug=f"pytest-{tag}-{name}")
+            u = m.User(email=f"pytest-{tag}-{name}@test.local")
+            db.add_all([f, u])
+            db.flush()
+            db.add(m.FirmMembership(firm_id=f.id, user_id=u.id, role="owner"))
+            ps.append(Principal(u.id, f.id, "owner"))
+        db.commit()
+    current = {"p": ps[0]}
+    app.dependency_overrides[get_principal] = lambda: current["p"]
+    yield TestClient(app), current, ps
+    app.dependency_overrides.clear()
+    _cleanup(get_engine(), [p.firm_id for p in ps], [p.user_id for p in ps])
+
+
+def _cleanup(engine, firms, users):
+    from app.services.storage import _client
+    with engine.begin() as c:
+        paths = [r[0] for r in c.execute(text(
+            "select storage_path from app.documents where firm_id = any(:f)"), {"f": firms})]
+        c.execute(text("alter table app.review_actions disable trigger "
+                       "review_actions_append_only"))
+        for t in ("review_actions", "reports", "finding_evidence", "findings", "model_runs",
+                  "payment_allocations", "payments", "invoice_items", "credit_notes",
+                  "invoices", "analysis_documents", "documents", "analysis_runs",
+                  "businesses", "firm_memberships"):
+            col = "finding_id in (select id from app.findings where firm_id = any(:f))" \
+                if t == "finding_evidence" else (
+                "analysis_run_id in (select id from app.analysis_runs where firm_id = any(:f))"
+                if t == "analysis_documents" else "firm_id = any(:f)")
+            c.execute(text(f"delete from app.{t} where {col}"), {"f": firms})
+        c.execute(text("alter table app.review_actions enable trigger "
+                       "review_actions_append_only"))
+        c.execute(text("delete from app.firms where id = any(:f)"), {"f": firms})
+        c.execute(text("delete from app.users where id = any(:u)"), {"u": users})
+    if paths:
+        cl, b = _client()
+        with cl:
+            cl.request("DELETE", f"/object/{b}", json={"prefixes": paths})
+
+
+def _zip(entries: dict) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, d in entries.items():
+            z.writestr(n, d)
+    return buf.getvalue()
+
+
+def test_full_flow_and_tenant_isolation(env, monkeypatch):
+    client, current, (pa, pb) = env
+    r = client.post("/api/v1/businesses", json={"name": "Pytest Traders", "sector": "services"})
+    assert r.status_code == 201, r.text
+    biz = r.json()["data"]["business_id"]
+
+    inv31 = (FX / "INV-2026-27-00031.pdf").read_bytes()
+    cn03 = (FX / "CN-2026-27-00003.pdf").read_bytes()
+    files = [("files", ("INV-2026-27-00031.pdf", inv31, "application/pdf")),
+             ("files", ("batch.zip", _zip({"CN-2026-27-00003.pdf": cn03,
+                                           "../evil.pdf": cn03}), "application/zip")),
+             ("files", ("notes.txt", b"hello", "text/plain"))]
+    r = client.post("/api/v1/uploads", data={"business_id": biz}, files=files)
+    assert r.status_code == 200, r.text
+    up = r.json()["data"]
+    assert up["job_id"] is None and up["report_id"]
+    assert len(up["accepted_files"]) == 2
+    assert {x["code"] for x in up["rejected_files"]} == {"INVALID_ARCHIVE",
+                                                          "UNSUPPORTED_FILE_TYPE"}
+
+    rep = client.get(f"/api/v1/reports/{up['report_id']}").json()["data"]
+    assert rep["summary"]["invoices_found"] == 1 and rep["summary"]["credit_notes_found"] == 1
+    assert rep["rule_evaluations"]["CN_APPLIED_001"] == {"passed": 1}
+    assert rep["limitations"] and rep["pipeline_version"]
+    assert len(rep["document_ids"]) == 2
+
+    invs = client.get("/api/v1/invoices", params={"business_id": biz}).json()["data"]
+    assert invs[0]["total_amount"] == "131200.00" and invs[0]["credit_applied"] == "4950.00"
+    det = client.get(f"/api/v1/invoices/{invs[0]['invoice_id']}").json()["data"]
+    assert len(det["line_items"]) == 2 and det["credit_notes"][0]["linkage_status"] == "linked"
+
+    docs = client.get("/api/v1/documents", params={"upload_id": up["upload_id"]}).json()
+    assert {d["document_type"] for d in docs["data"]} == {"invoice", "credit_note"}
+    dl = client.get(f"/api/v1/documents/{docs['data'][0]['document_id']}/download").json()
+    assert "token=" in dl["data"]["url"] and dl["data"]["expires_in"] == 120
+
+    # duplicate upload is rejected with 409
+    r = client.post("/api/v1/uploads", data={"business_id": biz},
+                    files=[("files", ("again.pdf", inv31, "application/pdf"))])
+    assert r.status_code == 409 and r.json()["error"]["code"] == "DUPLICATE_UPLOAD"
+
+    # a tampered invoice in a CSV produces persisted, traceable findings
+    csv = (b"Invoice #,Type,Date,Due Date,Customer,net_pkr,tax_pkr,total_pkr,balance_due_pkr\n"
+           b"INV-T-1,Sale Invoice,01 Oct 2026,30 Sep 2026,ACME,1000,160,1200,1200\n")
+    r = client.post("/api/v1/uploads", data={"business_id": biz},
+                    files=[("files", ("ledger.csv", csv, "text/csv"))])
+    rid = r.json()["data"]["report_id"]
+    fs = client.get("/api/v1/findings", params={"report_id": rid}).json()["data"]
+    rules = {f["rule_id"]: f for f in fs}
+    assert rules["ARITH_TOTAL_001"]["expected_value"] == "1160.00"
+    assert rules["ARITH_TOTAL_001"]["difference"] == "40.00"
+    assert "DATE_ORDER_001" in rules
+    fd = client.get(f"/api/v1/findings/{rules['ARITH_TOTAL_001']['finding_id']}").json()["data"]
+    assert fd["evidence"][0]["source_row"] == 2 and fd["evidence"][0]["source_sheet"] == "csv"
+    assert fd["rule_version"] == "1.0.0" and fd["calculation"]["difference"] == "40.00"
+
+    # review: dismissal needs a reason; history is recorded
+    fid = rules["ARITH_TOTAL_001"]["finding_id"]
+    assert client.post(f"/api/v1/findings/{fid}/review",
+                       json={"action": "dismiss"}).status_code == 422
+    r = client.post(f"/api/v1/findings/{fid}/review",
+                    json={"action": "dismiss", "reason": "Rounding agreed with client."})
+    assert r.json()["data"]["status"] == "dismissed"
+
+    # explanations: provider output validated; failure keeps findings intact
+    from app.services import explain as ex
+    monkeypatch.setattr(ex, "providers", lambda: [])
+    r = client.post(f"/api/v1/analysis/{rid}/explanations", json={"finding_ids": [fid]})
+    assert r.status_code == 200 and r.json()["data"][0]["status"] == "unavailable"
+    fd = client.get(f"/api/v1/findings/{fid}").json()["data"]
+    assert fd["expected_value"] == "1160.00" and fd["review_history"][0]["action"] == "dismiss"
+
+    # --- tenant B sees nothing of tenant A ---
+    current["p"] = pb
+    for path in (f"/api/v1/businesses/{biz}", f"/api/v1/reports/{rid}",
+                 f"/api/v1/findings/{fid}", f"/api/v1/invoices/{invs[0]['invoice_id']}",
+                 f"/api/v1/documents/{docs['data'][0]['document_id']}",
+                 f"/api/v1/documents/{docs['data'][0]['document_id']}/download",
+                 f"/api/v1/uploads/{up['upload_id']}"):
+        assert client.get(path).status_code == 404, path
+    assert client.post(f"/api/v1/findings/{fid}/review",
+                       json={"action": "accept"}).status_code == 404
+    assert client.post("/api/v1/uploads", data={"business_id": biz},
+                       files=[("files", ("x.csv", csv, "text/csv"))]).status_code == 404
+    for path in ("/api/v1/businesses", "/api/v1/findings", "/api/v1/invoices",
+                 "/api/v1/reports", "/api/v1/documents"):
+        assert client.get(path).json()["data"] == [], path
+    current["p"] = Principal(pa.user_id, pa.firm_id, "viewer")
+    assert client.post("/api/v1/businesses", json={"name": "x"}).status_code == 403
+    current["p"] = pa
+
+
+def test_rls_blocks_anonymous_role():
+    from app.db.session import get_engine
+    with get_engine().connect() as c:
+        c.execute(text("set local role anon"))
+        with pytest.raises(sa_exc.DBAPIError):
+            c.execute(text("select count(*) from app.businesses")).scalar()

@@ -1,5 +1,6 @@
 """Resource schemas for the public contract (api-specification.md §9–15, planning.md B1.2)."""
 from datetime import date
+from enum import StrEnum
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -59,6 +60,7 @@ class RejectedFile(BaseModel):
 
 
 class UploadResult(BaseModel):
+    """Synchronous MVP: processing completes before the response; job_id is always null."""
     upload_id: UUID
     job_id: UUID | None = None
     report_id: UUID | None = None
@@ -198,13 +200,65 @@ class EvidenceRef(BaseModel):
     source_text: str | None = None
 
 
+class Explanation(BaseModel):
+    status: str
+    language: str | None = None
+    explanation: str | None = None
+    evidence_summary: str | None = None
+    recommended_checks: list[str] = []
+    regulatory_sources: list[dict] = []
+    provider: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    generated_at: str | None = None
+
+
 class FindingDetail(Finding):
     evidence: list[EvidenceRef] = []
     calculation: dict | None = None
+    inputs: dict | None = None
+    rule_description: str | None = None
     anomaly_score: float | None = None
     score_type: str | None = None
+    model_details: dict | None = None
     explanation_status: str = "not_requested"
+    explanation: Explanation | None = None
     regulatory_support_status: str = "not_established"
+    review_history: list[dict] = []
+
+
+class ReviewAction(StrEnum):
+    mark_reviewed = "mark_reviewed"
+    accept = "accept"
+    dismiss = "dismiss"
+    resolve = "resolve"
+
+
+class ReviewRequest(Strict):
+    action: ReviewAction
+    reason: str | None = Field(default=None, max_length=1000)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class ReviewResult(BaseModel):
+    finding_id: UUID
+    review_event_id: UUID
+    prior_status: FindingStatus
+    status: FindingStatus
+
+
+class ExplanationRequest(Strict):
+    finding_ids: list[UUID] = Field(min_length=1, max_length=10)
+    language: str = Field(default="en", pattern="^en$")
+
+
+class ExplanationResultItem(Explanation):
+    finding_id: UUID
+
+
+class DownloadLink(BaseModel):
+    url: str
+    expires_in: int
 
 
 # --- Reports ---------------------------------------------------------------
@@ -241,3 +295,7 @@ class ReportDetail(ReportSummary):
     limitations: list[str] = []
     rule_set_version: str | None = None
     model_run_ids: list[UUID] = []
+    rejected_files: list[RejectedFile] = []
+    rule_evaluations: dict[str, dict[str, int]] = {}
+    pipeline_version: str | None = None
+    document_ids: list[UUID] = []

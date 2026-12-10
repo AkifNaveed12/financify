@@ -27,11 +27,20 @@ def health():
 @router.get("/ready", response_model=Ready, responses={503: {"model": Ready}})
 def ready():
     s = get_settings()
-    # shortcut: config presence only; Phase 2 replaces with a live DB/storage ping.
-    checks = {
-        "database": "ok" if s.database_url else "not_configured",
-        "storage": "ok" if s.supabase_url and s.supabase_service_role_key else "not_configured",
-    }
+    checks = {"database": "not_configured", "storage": "not_configured"}
+    if s.database_url:
+        try:
+            from sqlalchemy import text
+
+            from app.db.session import get_engine
+            with get_engine().connect() as c:
+                c.execute(text("select 1"))
+            checks["database"] = "ok"
+        except Exception:
+            checks["database"] = "unavailable"
+    if s.supabase_url and s.supabase_service_role_key:
+        from app.services.storage import ping
+        checks["storage"] = "ok" if ping() else "unavailable"
     ok = all(v == "ok" for v in checks.values())
     body = Ready(status="ready" if ok else "not_ready", checks=checks)
     return JSONResponse(body.model_dump(), status_code=200 if ok else 503)

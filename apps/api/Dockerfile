@@ -4,8 +4,12 @@ WORKDIR /app
 COPY pyproject.toml ./
 RUN mkdir app && touch app/__init__.py && pip install . && rm -rf app
 COPY app ./app
+COPY scripts ./scripts
+COPY alembic.ini ./
+# Deterministic (seed 42) synthetic training at build time, never during a request.
+RUN python scripts/train_anomaly_model.py
 RUN useradd --create-home appuser
 USER appuser
 EXPOSE 8000
-# Render injects $PORT; default 8000 for local runs.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]
+# Migrations are idempotent (alembic tracks the applied revision).
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

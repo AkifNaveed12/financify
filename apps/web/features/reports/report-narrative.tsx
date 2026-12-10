@@ -77,7 +77,7 @@ function IssueRow({ issue, href }: { issue: NarrativeIssue; href: string }) {
     ["Difference", issue.difference],
   ].filter(([, v]) => v) as [string, string][];
   return (
-    <li className="grid gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[7rem_1fr]">
+    <li className="grid gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[9.5rem_1fr]">
       <div>
         <StatusBadge view={severity(issue.severity)} />
       </div>
@@ -198,8 +198,8 @@ export function ReportNarrativeView({
         title="Issues to review"
         description={
           ruleIssues.length
-            ? `${ruleIssues.length} found by the calculation and consistency checks, most serious first.`
-            : "The checks that ran found no calculation or consistency issues."
+            ? `${ruleIssues.length} found by the checks, most serious first.`
+            : "The checks that ran found nothing that needs review."
         }
         bodyClassName="p-0"
       >

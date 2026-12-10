@@ -1,8 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/data/status-badge";
 import { ErrorState } from "@/components/feedback/error-state";
 import { InlineAlert } from "@/components/feedback/inline-alert";
@@ -21,9 +21,15 @@ export function JobTracker({ jobId, withBusiness }: { jobId: string; withBusines
       q.state.data && TERMINAL_JOB_STATUSES.has(q.state.data.status) ? false : jobPollInterval(Date.now() - startedAt),
   });
 
-  if (job.error && !job.data) return <ErrorState error={job.error} onRetry={() => job.refetch()} title="Processing status unavailable" />;
   const j = job.data;
   const terminal = j ? TERMINAL_JOB_STATUSES.has(j.status) : false;
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    // New documents, invoices, findings and reports exist now: refresh every cached list.
+    if (terminal) queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "jobs" });
+  }, [terminal, queryClient]);
+
+  if (job.error && !job.data) return <ErrorState error={job.error} onRetry={() => job.refetch()} title="Processing status unavailable" />;
   const progress = j?.progress && j.progress.total_units > 0 ? j.progress : null;
 
   return (

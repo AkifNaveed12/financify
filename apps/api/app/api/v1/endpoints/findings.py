@@ -2,7 +2,7 @@ from datetime import date, datetime, time
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import Page, meta, page_params, paginate
@@ -28,7 +28,10 @@ from app.schemas.resources import (
 )
 
 router = APIRouter(prefix="/findings", tags=["findings"])
-SORTS = {"created_at": m.Finding.created_at.desc(), "severity": m.Finding.severity.asc()}
+# severity sorts by importance, not alphabetically (which would put "low" before "medium")
+_SEVERITY_RANK = case({"high": 0, "medium": 1, "low": 2}, value=m.Finding.severity, else_=3)
+SORTS = {"created_at": m.Finding.created_at.desc(),
+         "severity": (_SEVERITY_RANK, m.Finding.created_at.desc())}
 TRANSITIONS = {"mark_reviewed": "reviewed", "accept": "accepted", "dismiss": "dismissed",
                "resolve": "resolved"}
 
@@ -84,7 +87,8 @@ def list_findings(request: Request, page: Page = Depends(page_params),
         q = q.where(m.Finding.created_at >= datetime.combine(date_from, time.min))
     if date_to:
         q = q.where(m.Finding.created_at <= datetime.combine(date_to, time.max))
-    rows = db.scalars(q.order_by(SORTS[sort], m.Finding.id).offset(page.offset)
+    order = SORTS[sort] if isinstance(SORTS[sort], tuple) else (SORTS[sort],)
+    rows = db.scalars(q.order_by(*order, m.Finding.id).offset(page.offset)
                       .limit(page.limit + 1)).all()
     rows, pg = paginate(rows, page)
     reps = report_ids(db, {f.analysis_run_id for f in rows})
@@ -110,6 +114,7 @@ def detail(db: Session, f: m.Finding) -> FindingDetail:
                                          "threshold") if k in d} or None,
         explanation_status=ex["status"] if ex else "not_requested",
         explanation=Explanation(**ex) if ex else None,
+        explanation_ur=Explanation(**d["explanation_ur"]) if d.get("explanation_ur") else None,
         review_history=[{"review_event_id": str(h.id), "action": h.action,
                          "prior_status": h.prior_status, "new_status": h.new_status,
                          "reason": h.reason, "note": h.note,

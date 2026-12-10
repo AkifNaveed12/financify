@@ -249,6 +249,7 @@ class FindingDetail(Finding):
     model_details: dict | None = None
     explanation_status: str = "not_requested"
     explanation: Explanation | None = None
+    explanation_ur: Explanation | None = None  # Urdu explanation, when requested
     regulatory_support_status: str = "not_established"
     review_history: list[dict] = []
 
@@ -275,7 +276,7 @@ class ReviewResult(BaseModel):
 
 class ExplanationRequest(Strict):
     finding_ids: list[UUID] = Field(min_length=1, max_length=10)
-    language: str = Field(default="en", pattern="^en$")
+    language: str = Field(default="en", pattern="^(en|ur)$")
 
 
 class ExplanationResultItem(Explanation):
@@ -390,3 +391,4 @@ class ReportDetail(ReportSummary):
     document_ids: list[UUID] = []
     narrative: ReportNarrative | None = None
     ai_summary: AiSummary | None = None
+    ai_summary_ur: AiSummary | None = None

@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -89,7 +89,7 @@ def get_report(request: Request, report_id: UUID, p: Principal = Depends(get_pri
     s = r.summary or {}
     docs = db.scalars(select(m.AnalysisDocument.document_id)
                       .where(m.AnalysisDocument.analysis_run_id == run.id)).all()
-    ai = s.get("ai_summary")
+    ai, ai_ur = s.get("ai_summary"), s.get("ai_summary_ur")
     return DataResponse(data=ReportDetail(
         report_id=r.id, business=BusinessRef(business_id=b.id,
                                              name=b.display_name or b.legal_name),
@@ -101,25 +101,28 @@ def get_report(request: Request, report_id: UUID, p: Principal = Depends(get_pri
         rejected_files=[RejectedFile(**x) for x in s.get("rejected_files", [])],
         rule_evaluations=s.get("rule_evaluations", {}), pipeline_version=run.pipeline_version,
         document_ids=docs, narrative=ReportNarrative(**_narrative(db, r, run)),
-        ai_summary=AiSummary(**ai) if ai else None), meta=meta(request))
+        ai_summary=AiSummary(**ai) if ai else None,
+        ai_summary_ur=AiSummary(**ai_ur) if ai_ur else None), meta=meta(request))
 
 
 @router.post("/{report_id}/summary", response_model=DataResponse[AiSummary])
 async def generate_summary(request: Request, report_id: UUID, refresh: bool = False,
+                           language: str = Query("en", pattern="^(en|ur)$"),
                            p: Principal = Depends(get_principal),
                            db: Session = Depends(get_db)):
     """Generate (once) the AI executive summary from the deterministic narrative."""
     r = _owned(db, p, report_id)
-    cached = (r.summary or {}).get("ai_summary")
+    key = "ai_summary" if language == "en" else f"ai_summary_{language}"
+    cached = (r.summary or {}).get(key)
     if cached and cached.get("status") == "generated" and not refresh:
         return DataResponse(data=AiSummary(**cached), meta=meta(request))
     run = db.get(m.AnalysisRun, r.analysis_run_id)
     facts = _narrative(db, r, run)
     facts.pop("limitations", None)  # boilerplate; keeps the prompt focused on this run
-    out = await run_in_threadpool(ex.summarize, facts)
+    out = await run_in_threadpool(ex.summarize, facts, language)
     keep = {k: out.get(k) for k in AiSummary.model_fields}
     if out["status"] == "generated":  # never cache a failure; the next view retries
-        r.summary = {**(r.summary or {}), "ai_summary": keep}
+        r.summary = {**(r.summary or {}), key: keep}
         db.commit()
     return DataResponse(data=AiSummary(**keep), meta=meta(request))
 

@@ -34,6 +34,35 @@ BANNED = re.compile(r"\b(fraud\w*|evasion|evad\w+|illegal|violat\w+|non-?complia
                     r"penalt\w+|will be audited|audit risk|guilty|criminal|section \d+)\b",
                     re.IGNORECASE)
 NUM = re.compile(r"\d[\d,]*\.?\d*")
+# Urdu verdict terms (substring match: Urdu word boundaries are unreliable): fraud, deceit,
+# tax evasion, theft, illegal, violation, penalty, punishment, criminal, corruption, forged,
+# "will be audited".
+URDU_BANNED = ("فراڈ", "دھوکہ", "دھوکا", "ٹیکس چوری", "چوری", "غیر قانونی", "خلاف ورزی",
+               "جرمانہ", "سزا", "مجرم", "بدعنوانی", "جعلی", "آڈٹ کیا جائے گا", "آڈٹ ہوگا")
+# Urdu (U+06F0..) and Arabic-Indic (U+0660..) digits and separators -> Western, before checks.
+_DIGITS = str.maketrans({**{chr(0x06F0 + i): str(i) for i in range(10)},
+                         **{chr(0x0660 + i): str(i) for i in range(10)},
+                         "\u066b": ".", "\u066c": ","})
+LANG_RULE = {
+    "ur": ("\nLANGUAGE: Write every text field in Urdu, in Urdu script, in plain professional "
+           "language for an accountant. Keep invoice numbers, business codes, dates, currency "
+           "codes (PKR) and every number exactly as written in the input, using Western digits "
+           "0-9. Do not translate identifiers."),
+}
+
+
+# Devanagari..Sinhala blocks: a model writing Urdu sometimes leaks letters from these scripts.
+_INDIC = re.compile(r"[\u0900-\u0DFF]")
+
+
+def _script_problem(text: str, language: str) -> str | None:
+    if language == "ur" and _INDIC.search(text):
+        return "text contains letters from another script"
+    return None
+
+
+def _verdict(text: str) -> bool:
+    return bool(BANNED.search(text)) or any(t in text for t in URDU_BANNED)
 
 
 class Item(BaseModel):
@@ -142,7 +171,8 @@ def _allowed_numbers(evidence: list[dict]) -> set[str]:
     return nums
 
 
-def validate(raw: str, evidence: list[dict]) -> tuple[list[Item], list[str]]:
+def validate(raw: str, evidence: list[dict], language: str = "en"
+             ) -> tuple[list[Item], list[str]]:
     """Returns accepted items and rejection reasons."""
     try:
         out = Output.model_validate_json(_strip_fence(raw))
@@ -152,12 +182,16 @@ def validate(raw: str, evidence: list[dict]) -> tuple[list[Item], list[str]]:
     allowed = _allowed_numbers(evidence)
     ok, problems = [], []
     for it in out.explanations:
-        text = " ".join([it.explanation, it.evidence_summary, *it.recommended_checks])
+        text = " ".join([it.explanation, it.evidence_summary, *it.recommended_checks]
+                        ).translate(_DIGITS)
         if it.finding_id not in ids:
             problems.append(f"unknown finding id {it.finding_id}")
             continue
-        if BANNED.search(text):
+        if _verdict(text):
             problems.append(f"{it.finding_id}: unsupported verdict language")
+            continue
+        if (sp := _script_problem(text, language)):
+            problems.append(f"{it.finding_id}: {sp}")
             continue
         bad = [n for n in (x.replace(",", "").rstrip(".") for x in NUM.findall(text))
                if len(n.replace(".", "")) >= 3 and n not in allowed
@@ -183,14 +217,14 @@ def explain(evidence: list[dict], language: str = "en") -> dict:
         for attempt in range(2):  # one bounded retry per provider for transient errors
             t0 = time.monotonic()
             try:
-                raw, usage = prov.generate(SYSTEM, user)
+                raw, usage = prov.generate(SYSTEM + LANG_RULE.get(language, ""), user)
             except ProviderError as e:
                 attempts.append({"provider": prov.name, "error": str(e)})
                 if e.retryable and attempt == 0:
                     time.sleep(1.5)
                     continue
                 break
-            items, problems = validate(raw, evidence)
+            items, problems = validate(raw, evidence, language)
             attempts.append({"provider": prov.name, "rejected": problems,
                              "latency_ms": int((time.monotonic() - t0) * 1000), **usage})
             if items:
@@ -221,14 +255,17 @@ class Summary(BaseModel):
     key_points: list[str] = Field(max_length=5)
 
 
-def _validate_summary(raw: str, facts: dict) -> tuple[Summary | None, str | None]:
+def _validate_summary(raw: str, facts: dict, language: str = "en"
+                      ) -> tuple[Summary | None, str | None]:
     try:
         out = Summary.model_validate_json(_strip_fence(raw))
     except ValidationError:
         return None, "output did not match the schema"
-    text = " ".join([out.summary, *out.key_points])
-    if BANNED.search(text):
+    text = " ".join([out.summary, *out.key_points]).translate(_DIGITS)
+    if _verdict(text):
         return None, "unsupported verdict language"
+    if (sp := _script_problem(text, language)):
+        return None, sp
     allowed = _allowed_numbers([facts])
     bad = [n for n in (x.replace(",", "").rstrip(".") for x in NUM.findall(text))
            if len(n.replace(".", "")) >= 2 and n not in allowed
@@ -246,14 +283,14 @@ def summarize(facts: dict, language: str = "en") -> dict:
         for attempt in range(2):
             t0 = time.monotonic()
             try:
-                raw, usage = prov.generate(SUMMARY_SYSTEM, user)
+                raw, usage = prov.generate(SUMMARY_SYSTEM + LANG_RULE.get(language, ""), user)
             except ProviderError as e:
                 attempts.append({"provider": prov.name, "error": str(e)})
                 if e.retryable and attempt == 0:
                     time.sleep(1.5)
                     continue
                 break
-            out, problem = _validate_summary(raw, facts)
+            out, problem = _validate_summary(raw, facts, language)
             attempts.append({"provider": prov.name, "rejected": problem,
                              "latency_ms": int((time.monotonic() - t0) * 1000), **usage})
             if out:

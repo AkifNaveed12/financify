@@ -528,6 +528,22 @@
         "title": "DataResponse[Job]",
         "type": "object"
       },
+      "DataResponse_Portfolio_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Portfolio"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "DataResponse[Portfolio]",
+        "type": "object"
+      },
       "DataResponse_ReportDetail_": {
         "properties": {
           "data": {
@@ -1246,7 +1262,7 @@
           },
           "language": {
             "default": "en",
-            "pattern": "^en$",
+            "pattern": "^(en|ur)$",
             "title": "Language",
             "type": "string"
           }
@@ -1642,6 +1658,16 @@
             "default": "not_requested",
             "title": "Explanation Status",
             "type": "string"
+          },
+          "explanation_ur": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Explanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "finding_id": {
             "format": "uuid",
@@ -2510,6 +2536,50 @@
         "title": "JobStatus",
         "type": "string"
       },
+      "LatestReport": {
+        "properties": {
+          "checks_ran": {
+            "default": 0,
+            "title": "Checks Ran",
+            "type": "integer"
+          },
+          "checks_total": {
+            "default": 0,
+            "title": "Checks Total",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "credit_notes_found": {
+            "default": 0,
+            "title": "Credit Notes Found",
+            "type": "integer"
+          },
+          "invoices_found": {
+            "default": 0,
+            "title": "Invoices Found",
+            "type": "integer"
+          },
+          "report_id": {
+            "format": "uuid",
+            "title": "Report Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "created_at",
+          "status"
+        ],
+        "title": "LatestReport",
+        "type": "object"
+      },
       "ListResponse_Business_": {
         "properties": {
           "data": {
@@ -2878,6 +2948,32 @@
         "title": "NotRunReason",
         "type": "object"
       },
+      "OpenFindings": {
+        "properties": {
+          "high": {
+            "default": 0,
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "default": 0,
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "default": 0,
+            "title": "Medium",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "OpenFindings",
+        "type": "object"
+      },
       "Pagination": {
         "properties": {
           "has_more": {
@@ -2935,6 +3031,75 @@
           }
         },
         "title": "Period",
+        "type": "object"
+      },
+      "Portfolio": {
+        "properties": {
+          "businesses": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioBusiness"
+            },
+            "title": "Businesses",
+            "type": "array"
+          },
+          "open_findings": {
+            "$ref": "#/components/schemas/OpenFindings"
+          }
+        },
+        "required": [
+          "businesses",
+          "open_findings"
+        ],
+        "title": "Portfolio",
+        "type": "object"
+      },
+      "PortfolioBusiness": {
+        "properties": {
+          "business_id": {
+            "format": "uuid",
+            "title": "Business Id",
+            "type": "string"
+          },
+          "documents": {
+            "default": 0,
+            "title": "Documents",
+            "type": "integer"
+          },
+          "last_upload_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Upload At"
+          },
+          "latest_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open_findings": {
+            "$ref": "#/components/schemas/OpenFindings"
+          }
+        },
+        "required": [
+          "business_id",
+          "name",
+          "open_findings"
+        ],
+        "title": "PortfolioBusiness",
         "type": "object"
       },
       "Ready": {
@@ -3022,6 +3187,16 @@
       "ReportDetail": {
         "properties": {
           "ai_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ai_summary_ur": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AiSummary"
@@ -6387,6 +6562,147 @@
         ]
       }
     },
+    "/api/v1/portfolio": {
+      "get": {
+        "operationId": "get_portfolio_api_v1_portfolio_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_Portfolio_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Portfolio",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
     "/api/v1/reports": {
       "get": {
         "operationId": "list_reports_api_v1_reports_get",
@@ -6953,6 +7269,17 @@
               "default": false,
               "title": "Refresh",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "pattern": "^(en|ur)$",
+              "title": "Language",
+              "type": "string"
             }
           }
         ],

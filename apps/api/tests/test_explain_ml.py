@@ -88,3 +88,17 @@ def test_synthetic_generator_is_reproducible():
     b = generate(np.random.default_rng(42), n_businesses=5, months=3)
     assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])
     assert a[0].shape[1] == len(FEATURES)
+
+
+def test_urdu_summary_validation():
+    from app.services.explain import _validate_summary
+    facts = {"headline": "Input tax 12540.00 for DEMO-03"}
+    raw = '{"summary":"ان پٹ ٹیکس ۱۲۵۴۰.۰۰ ہے","key_points":[]}'
+    ok, problem = _validate_summary(raw, facts, "ur")
+    assert ok is not None and problem is None  # Urdu digits are compared as Western digits
+    _, problem = _validate_summary('{"summary":"ان پٹ ٹیکس ۹۹۹۹ ہے","key_points":[]}', facts, "ur")
+    assert problem.startswith("introduced numbers")
+    _, problem = _validate_summary('{"summary":"یہ فراڈ ہے","key_points":[]}', facts, "ur")
+    assert problem == "unsupported verdict language"
+    _, problem = _validate_summary('{"summary":"کریডিٹ نوٹ","key_points":[]}', facts, "ur")
+    assert problem == "text contains letters from another script"  # stray Bengali letter

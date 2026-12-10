@@ -56,7 +56,8 @@ async def explanations(request: Request, report_id: UUID, body: ExplanationReque
               "generated_at": result.get("generated_at") if item else None,
               **({k: item[k] for k in ("explanation", "evidence_summary",
                                        "recommended_checks")} if item else {})}
-        f.details = {**(f.details or {}), "explanation": ex,
+        key = "explanation" if body.language == "en" else f"explanation_{body.language}"
+        f.details = {**(f.details or {}), key: ex,
                      "explanation_attempts": result["attempts"][-4:]}
         out.append(ExplanationResultItem(finding_id=f.id, **ex))
     db.commit()

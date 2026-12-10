@@ -250,3 +250,29 @@ def test_failed_processing_ends_as_failed_job_with_report(env, monkeypatch):
     assert "extractor crashed" not in job["error"]["message"]  # no internals leak
     rep = client.get(f"/api/v1/reports/{job['report_id']}").json()["data"]
     assert rep["status"] == "failed"
+
+
+def test_portfolio_orders_clients_by_open_findings(env):
+    client, current, (pa, pb) = env
+    current["p"] = pa
+    biz = client.post("/api/v1/businesses", json={"name": "Portfolio Co"}).json()["data"]
+    csv = (b"Invoice #,Date,net_pkr,tax_pkr,total_pkr\n"
+           b"INV-P-1,01 Oct 2026,1000,160,1200\nINV-P-2,02 Oct 2026,500,80,580\n")
+    r = client.post("/api/v1/uploads", data={"business_id": biz["business_id"]},
+                    files=[("files", ("p.csv", csv, "text/csv"))])
+    _finish(client, r.json()["data"]["job_id"], pa.firm_id)
+
+    d = client.get("/api/v1/portfolio").json()["data"]
+    mine = next(b for b in d["businesses"] if b["business_id"] == biz["business_id"])
+    assert mine["open_findings"]["high"] >= 1 and mine["documents"] == 1
+    assert mine["latest_report"]["invoices_found"] == 2 and mine["latest_report"]["checks_total"]
+    assert d["businesses"][0]["open_findings"]["high"] >= 1  # most urgent client first
+    assert d["open_findings"]["total"] == sum(b["open_findings"]["total"] for b in d["businesses"])
+    # severity sort is by importance, not alphabetical
+    sev = [f["severity"] for f in client.get("/api/v1/findings",
+                                             params={"sort": "severity"}).json()["data"]]
+    rank = {"high": 0, "medium": 1, "low": 2}
+    assert sev == sorted(sev, key=rank.get)
+    current["p"] = pb
+    assert client.get("/api/v1/portfolio").json()["data"]["businesses"] == []
+    current["p"] = pa

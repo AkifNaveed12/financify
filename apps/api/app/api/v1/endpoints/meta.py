@@ -17,7 +17,7 @@ def api_meta():
         "supported_currencies": ["PKR"],
         "processing": "background",
         "capabilities": {"async_processing": True, "rag": False, "pdf_export": False,
-                         "urdu_explanations": False,
+                         "urdu_explanations": True,
                          "llm_explanations": bool(providers()),
                          "statistical_anomalies": MODEL_PATH.exists()},
         "mode": "demo" if s.demo_api_token else "standard"}}

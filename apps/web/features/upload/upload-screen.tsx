@@ -49,11 +49,13 @@ export function UploadScreen() {
 
   const add = (list: FileList | null) => {
     if (!list) return;
+    // Copy now: the input is reset right after this call, which empties its live FileList.
+    const picked = Array.from(list);
     keyRef.current = null; // a different selection is a different upload
     setError(null);
     setFiles((prev) => {
       const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
-      return [...prev, ...Array.from(list).filter((f) => !seen.has(`${f.name}:${f.size}`))];
+      return [...prev, ...picked.filter((f) => !seen.has(`${f.name}:${f.size}`))];
     });
   };
 

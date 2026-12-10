@@ -1,0 +1,319 @@
+{
+  "report_id": "ad46c2e5-1161-442a-8a19-974929c6114e",
+  "business": {
+    "business_id": "0a1a3a7f-7763-42db-999b-cc36c2e918a5",
+    "name": "Synthetic demo workbook"
+  },
+  "status": "completed_with_warnings",
+  "created_at": "2026-12-10T12:34:37.499273Z",
+  "period": {
+    "start_date": "2026-07-03",
+    "end_date": "2026-09-24"
+  },
+  "summary": {
+    "documents_processed": 1,
+    "invoices_found": 36,
+    "credit_notes_found": 2,
+    "rule_findings": 3,
+    "statistical_anomalies": 0,
+    "documents_needing_review": 0
+  },
+  "limitations": [
+    "The uploaded records may not represent the complete books of the business.",
+    "Findings are review signals for a qualified accountant, not legal, tax-compliance or fraud determinations.",
+    "Statistical anomalies are prioritization signals, not proof of non-compliance.",
+    "No regulatory source has been verified for these findings; no statutory conclusion is made.",
+    "9 business-month(s) had fewer than 5 invoices and were not scored for statistical anomalies.",
+    "The anomaly model was trained on synthetic data; its evaluation metrics are synthetic-only, not real-world."
+  ],
+  "rule_set_version": "ruleset-1.1.0",
+  "narrative": {
+    "version": "narrative-1.0.0",
+    "headline": "3 issues need review in 36 invoices and 2 credit notes.",
+    "overview": [
+      "We read 1 file and found 36 invoices and 2 credit notes, dated 3 Jul 2026 to 24 Sep 2026.",
+      "The data covers 3 businesses (DEMO-01, DEMO-02, DEMO-03); each was checked separately.",
+      "9 input tax periods were compared with the same business's other periods and its sales tax.",
+      "7 of 13 checks ran; 4 passed on every document they applied to.",
+      "3 items to review were found by the checks, 1 of them high severity."
+    ],
+    "inputs": [
+      {
+        "filename": "Synthetic invoice demo.xlsx",
+        "document_type": "spreadsheet",
+        "status": "completed",
+        "detail": "sheet 'Sales invoices' read as invoices and credit notes (43 rows); sheet 'Monthly input tax' read as input tax by period (14 rows); treated as notes: 'Readme', 'Test cases'"
+      }
+    ],
+    "checks": [
+      {
+        "rule_id": "DQ_REQUIRED_001",
+        "name": "Required fields present",
+        "description": "Document number, issue date, currency and total are required to evaluate a document.",
+        "family": "Data completeness",
+        "passed": 38,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 0,
+        "outcome": "passed",
+        "not_run_reasons": []
+      },
+      {
+        "rule_id": "ARITH_SUBTOTAL_001",
+        "name": "Line items sum to subtotal",
+        "description": "Sum of line net amounts (qty x unit price - discount) equals the subtotal.",
+        "family": "Invoice arithmetic",
+        "passed": 0,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 38,
+        "outcome": "not_run",
+        "not_run_reasons": [
+          {
+            "reason": "Subtotal or line items missing",
+            "count": 38
+          }
+        ]
+      },
+      {
+        "rule_id": "ARITH_TAX_001",
+        "name": "Line tax sums to tax total",
+        "description": "Sum of per-line tax (net x stated line rate) equals the document tax total. Evaluated only when every line states its rate.",
+        "family": "Invoice arithmetic",
+        "passed": 0,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 38,
+        "outcome": "not_run",
+        "not_run_reasons": [
+          {
+            "reason": "No line items",
+            "count": 38
+          }
+        ]
+      },
+      {
+        "rule_id": "ARITH_TOTAL_001",
+        "name": "Total equals subtotal + tax - discount",
+        "description": "Document total equals subtotal - discount total + tax total.",
+        "family": "Invoice arithmetic",
+        "passed": 37,
+        "failed": 1,
+        "needs_review": 0,
+        "not_evaluated": 0,
+        "outcome": "issues",
+        "not_run_reasons": []
+      },
+      {
+        "rule_id": "PAY_PAID_001",
+        "name": "Payments sum to amount paid",
+        "description": "Sum of payments listed on the document equals the reported amount paid.",
+        "family": "Payments and balances",
+        "passed": 0,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 36,
+        "outcome": "not_run",
+        "not_run_reasons": [
+          {
+            "reason": "Amount paid not stated",
+            "count": 36
+          }
+        ]
+      },
+      {
+        "rule_id": "PAY_BALANCE_001",
+        "name": "Outstanding balance is correct",
+        "description": "Reported balance equals total - amount paid - credits. Credits are those printed on the invoice when present, otherwise linked credit-note totals.",
+        "family": "Payments and balances",
+        "passed": 0,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 36,
+        "outcome": "not_run",
+        "not_run_reasons": [
+          {
+            "reason": "Total or reported balance missing",
+            "count": 36
+          }
+        ]
+      },
+      {
+        "rule_id": "PAY_OVER_001",
+        "name": "Payments do not exceed the total",
+        "description": "Amount paid plus linked credits must not exceed the invoice total.",
+        "family": "Payments and balances",
+        "passed": 0,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 36,
+        "outcome": "not_run",
+        "not_run_reasons": [
+          {
+            "reason": "Total, amount paid or credit totals missing",
+            "count": 36
+          }
+        ]
+      },
+      {
+        "rule_id": "CN_LINK_001",
+        "name": "Credit notes linked to an invoice",
+        "description": "A credit note should reference an invoice present in the uploaded records.",
+        "family": "Credit notes",
+        "passed": 2,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 0,
+        "outcome": "passed",
+        "not_run_reasons": []
+      },
+      {
+        "rule_id": "CN_EXCEED_001",
+        "name": "Credits do not exceed the invoice",
+        "description": "Total of credit notes linked to an invoice must not exceed the invoice total.",
+        "family": "Credit notes",
+        "passed": 2,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 0,
+        "outcome": "passed",
+        "not_run_reasons": []
+      },
+      {
+        "rule_id": "DATE_ORDER_001",
+        "name": "Due date is after issue date",
+        "description": "Due date must not precede the issue date.",
+        "family": "Dates and references",
+        "passed": 0,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 38,
+        "outcome": "not_run",
+        "not_run_reasons": [
+          {
+            "reason": "Issue or due date missing",
+            "count": 38
+          }
+        ]
+      },
+      {
+        "rule_id": "CUR_MISMATCH_001",
+        "name": "Currency is consistent",
+        "description": "Payments and linked credit notes must use the document currency.",
+        "family": "Data completeness",
+        "passed": 36,
+        "failed": 0,
+        "needs_review": 0,
+        "not_evaluated": 0,
+        "outcome": "passed",
+        "not_run_reasons": []
+      },
+      {
+        "rule_id": "TAX_INPUT_SPIKE_001",
+        "name": "Input tax in line with other periods",
+        "description": "Input tax claimed for a period is more than twice the median of the same business's other periods in the upload (needs at least two other periods).",
+        "family": "Tax patterns",
+        "passed": 8,
+        "failed": 0,
+        "needs_review": 1,
+        "not_evaluated": 0,
+        "outcome": "issues",
+        "not_run_reasons": []
+      },
+      {
+        "rule_id": "TAX_INPUT_OUTPUT_001",
+        "name": "Input tax within output tax",
+        "description": "Input tax claimed for a period is higher than the output tax on that business's sales invoices in the same period, net of credit notes.",
+        "family": "Tax patterns",
+        "passed": 8,
+        "failed": 0,
+        "needs_review": 1,
+        "not_evaluated": 0,
+        "outcome": "issues",
+        "not_run_reasons": []
+      }
+    ],
+    "issues": [
+      {
+        "finding_id": "f2799daa-081b-41ae-b52d-3a19b2da21fb",
+        "severity": "high",
+        "source_type": "deterministic_rule",
+        "category": "arithmetic_mismatch",
+        "status": "needs_review",
+        "title": "Total does not equal subtotal + tax - discount: Invoice INV-0019",
+        "what": "Subtotal 4000.00 - discount 0.00 + tax 720.00 = 4720.00, but the total is 5220.00.",
+        "where": "Synthetic invoice demo.xlsx, sheet 'Sales invoices', row 25",
+        "expected": "PKR 4,720.00",
+        "observed": "PKR 5,220.00",
+        "difference": "PKR 500.00"
+      },
+      {
+        "finding_id": "c42bbbc8-d9b7-4acb-b18b-51c82ceeb27c",
+        "severity": "medium",
+        "source_type": "deterministic_rule",
+        "category": "tax_pattern",
+        "status": "needs_review",
+        "title": "Input tax spike: DEMO-03 2026-09",
+        "what": "Input tax claimed for DEMO-03 2026-09 is 12540.00, more than 2 times the median 3710.00 of the other 2 periods. Check the purchase invoices behind this claim.",
+        "where": "Synthetic invoice demo.xlsx, sheet 'Monthly input tax', row 14",
+        "expected": "PKR 3,710.00",
+        "observed": "PKR 12,540.00",
+        "difference": "PKR 8,830.00"
+      },
+      {
+        "finding_id": "c0033b69-ee85-4a71-986b-1b9c267d3446",
+        "severity": "medium",
+        "source_type": "deterministic_rule",
+        "category": "tax_pattern",
+        "status": "needs_review",
+        "title": "Input tax exceeds output tax: DEMO-03 2026-09",
+        "what": "Input tax claimed for DEMO-03 2026-09 is 12540.00, but output tax on that period's sales invoices (net of credit notes) is 5130.00. Confirm the purchases and whether a carry-forward or refund position is expected.",
+        "where": "Synthetic invoice demo.xlsx, sheet 'Monthly input tax', row 14",
+        "expected": "PKR 5,130.00",
+        "observed": "PKR 12,540.00",
+        "difference": "PKR 7,410.00"
+      }
+    ],
+    "not_checked": [
+      "Line items sum to subtotal: not checked for 38 documents because subtotal or line items missing (38 cases).",
+      "Line tax sums to tax total: not checked for 38 documents because no line items (38 cases).",
+      "Payments sum to amount paid: not checked for 36 documents because amount paid not stated (36 cases).",
+      "Outstanding balance is correct: not checked for 36 documents because total or reported balance missing (36 cases).",
+      "Payments do not exceed the total: not checked for 36 documents because total, amount paid or credit totals missing (36 cases).",
+      "Due date is after issue date: not checked for 38 documents because issue or due date missing (38 cases)."
+    ],
+    "next_steps": [
+      "Open each issue in this report, compare it with the source row or page shown, and record a decision: accept, resolve, or dismiss with a reason.",
+      "To run the checks that were skipped, add the missing columns named above (for example amount paid, balance due, due date or line items) and upload again."
+    ],
+    "limitations": [
+      "The uploaded records may not represent the complete books of the business.",
+      "Findings are review signals for a qualified accountant, not legal, tax-compliance or fraud determinations.",
+      "Statistical anomalies are prioritization signals, not proof of non-compliance.",
+      "No regulatory source has been verified for these findings; no statutory conclusion is made.",
+      "9 business-month(s) had fewer than 5 invoices and were not scored for statistical anomalies.",
+      "The anomaly model was trained on synthetic data; its evaluation metrics are synthetic-only, not real-world."
+    ]
+  },
+  "ai_summary": {
+    "status": "generated",
+    "summary": "The review analyzed 36 invoices and 2 credit notes across three businesses from one uploaded file, running 7 out of 13 scheduled checks. Required fields and currency consistency passed on all applicable documents, while checks for arithmetic totals, input tax patterns, and credit note linkages identified 3 specific items requiring review. Several checks could not be performed due to missing document elements such as line items, amounts paid, outstanding balances, and due dates.",
+    "key_points": [
+      "36 invoices and 2 credit notes were checked across DEMO-01, DEMO-02, and DEMO-03.",
+      "One high-severity arithmetic issue was found where invoice INV-0019 total did not equal subtotal plus tax minus discount.",
+      "Two medium-severity tax pattern issues were identified for DEMO-03 in period 2026-09 involving an input tax spike and input tax exceeding output tax.",
+      "Credit notes were successfully linked to invoices without exceeding invoice totals, and currency was consistent across documents.",
+      "Certain checks for line items, payments, balances, and due dates were not run because the source data lacked those fields."
+    ],
+    "provider": "gemini",
+    "model": "gemini-flash-lite-latest",
+    "prompt_version": "report-summary-1.0.0",
+    "generated_at": "2026-12-10T12:43:13.882835Z"
+  },
+  "pipeline_version": "pipeline-1.0.0",
+  "data_quality_warnings": [],
+  "model_run_ids": [],
+  "rejected_files": [],
+  "rule_evaluations": {},
+  "document_ids": []
+}

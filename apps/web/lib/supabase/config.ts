@@ -8,7 +8,7 @@ export const SUPABASE_PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISH
 export const AUTH_ENABLED = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 
 /** Routes reachable without a session. */
-export const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/auth/callback"];
+export const PUBLIC_PATHS = ["/", "/sample-report", "/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/auth/callback"];
 
 /** Only allow same-site relative redirects after sign-in. */
 export function safeNext(next: string | null | undefined): string {

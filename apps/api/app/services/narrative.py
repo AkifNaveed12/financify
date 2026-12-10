@@ -14,7 +14,7 @@ NARRATIVE_VERSION = "narrative-1.0.0"
 FAMILY = {"data_quality": "Data completeness", "arithmetic_mismatch": "Invoice arithmetic",
           "payment_reconciliation": "Payments and balances",
           "credit_note_reconciliation": "Credit notes", "duplicate_candidate": "Duplicates",
-          "date_or_reference_issue": "Dates and references"}
+          "date_or_reference_issue": "Dates and references", "tax_pattern": "Tax patterns"}
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 # Rule names describe the failure; the coverage table needs what was verified.
 CHECK_LABEL = {
@@ -33,6 +33,8 @@ CHECK_LABEL = {
     "DATE_ORDER_001": "Due date is after issue date",
     "DATE_PAYMENT_001": "Payment dates are plausible",
     "CUR_MISMATCH_001": "Currency is consistent",
+    "TAX_INPUT_SPIKE_001": "Input tax in line with other periods",
+    "TAX_INPUT_OUTPUT_001": "Input tax within output tax",
 }
 # Reasons meaning "this check does not apply here", not "data was missing".
 NOT_APPLICABLE = {"No linked credit notes"}
@@ -65,19 +67,27 @@ def _where(ev: m.FindingEvidence | None, doc: m.Document | None) -> str | None:
     return ", ".join(parts) or None
 
 
+ROLE = {"invoices": "invoices and credit notes", "invoice_lines": "invoice line items",
+        "input_tax": "input tax by period"}
+
+
 def _inputs(docs: list[m.Document]) -> tuple[list[dict], list[str]]:
     out, skipped = [], []
     for d in docs:
         meta = d.metadata_ or {}
-        used = [s for s in meta.get("sheets", []) if s.get("role") != "ignored"]
+        used = [s for s in meta.get("sheets", []) if s.get("role") not in ("ignored", "notes")]
+        notes = [s["sheet"] for s in meta.get("sheets", []) if s.get("role") == "notes"]
         ignored = [s["sheet"] for s in meta.get("sheets", []) if s.get("role") == "ignored"]
         if used:
-            detail = "; ".join(f"sheet '{s['sheet']}' read as {s['role']} "
+            detail = "; ".join(f"sheet '{s['sheet']}' read as "
+                               f"{ROLE.get(s['role'], s['role'])} "
                                f"({_n(s.get('rows', 0), 'row')})" for s in used)
         elif d.processing_status == "completed":
             detail = f"read as {d.document_type.replace('_', ' ')}"
         else:
             detail = "could not be read automatically and needs manual review"
+        if notes:
+            detail += f"; treated as notes: {', '.join(repr(x) for x in notes)}"
         if ignored:
             detail += f"; not analysed: {', '.join(repr(x) for x in ignored)}"
             skipped += [f"{d.original_filename}: sheet '{x}'" for x in ignored]
@@ -153,6 +163,13 @@ def build(report: m.Report, run: m.AnalysisRun, docs: list[m.Document],
                 f"{_n(cn, 'credit note')}"
                 + (f", dated {_date(period['start_date'])} to {_date(period['end_date'])}."
                    if period.get("start_date") else ".")]
+    ents, periods = s.get("entities") or [], s.get("tax_periods_found", 0)
+    if len(ents) > 1:
+        overview.append(f"The data covers {len(ents)} businesses ({', '.join(ents)}); each was "
+                        "checked separately.")
+    if periods:
+        overview.append(f"{_n(periods, 'input tax period')} {'was' if periods == 1 else 'were'} "
+                        "compared with the same business's other periods and its sales tax.")
     ran = [c for c in checks if c["outcome"] != "not_run"]
     if ran:
         overview.append(f"{len(ran)} of {len(checks)} checks ran; "
@@ -160,8 +177,8 @@ def build(report: m.Report, run: m.AnalysisRun, docs: list[m.Document],
                         f"document they applied to.")
     if rule_issues:
         hi = sum(1 for i in rule_issues if i["severity"] == "high")
-        overview.append(f"{_n(len(rule_issues), 'calculation or consistency issue')} "
-                        f"{'was' if len(rule_issues) == 1 else 'were'} found"
+        overview.append(f"{_n(len(rule_issues), 'item')} to review "
+                        f"{'was' if len(rule_issues) == 1 else 'were'} found by the checks"
                         + (f", {hi} of them high severity." if hi else "."))
     if signals:
         overview.append(f"{_n(len(signals), 'statistical signal')} also flagged unusual "

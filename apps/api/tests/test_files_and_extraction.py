@@ -86,7 +86,7 @@ def test_workbook_extraction_keeps_provenance_sign_and_links():
     ex = extract_tabular(data, "w.xlsx", "doc", 20000, "PKR")
     roles = {s["sheet"]: s.get("role") for s in ex.metadata["sheets"]}
     assert roles["Sales invoices"] == "invoices" and roles["Invoice lines"] == "invoice_lines"
-    assert any("Readme" in w for w in ex.warnings)  # ignored sheets are reported, not dropped
+    assert roles["Readme"] == "notes"  # documentation sheets are named, not dropped
     recs = {r.number: r for r in ex.records}
     assert len(recs) == 30
     c = recs["CN-2026-27-00003"]

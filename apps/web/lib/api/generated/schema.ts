@@ -828,7 +828,7 @@ export interface components {
          * FindingCategory
          * @enum {string}
          */
-        FindingCategory: "data_quality" | "arithmetic_mismatch" | "payment_reconciliation" | "credit_note_reconciliation" | "duplicate_candidate" | "date_or_reference_issue" | "statistical_anomaly" | "regulatory_finding";
+        FindingCategory: "data_quality" | "arithmetic_mismatch" | "payment_reconciliation" | "credit_note_reconciliation" | "duplicate_candidate" | "date_or_reference_issue" | "statistical_anomaly" | "regulatory_finding" | "tax_pattern";
         /** FindingDetail */
         FindingDetail: {
             /** Anomaly Score */

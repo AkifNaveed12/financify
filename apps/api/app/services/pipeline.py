@@ -22,7 +22,14 @@ from app.services.canonical import EXTRACTION_VERSION, NORMALIZATION_VERSION, Ex
 from app.services.extract_pdf import extract_pdf
 from app.services.extract_tabular import extract_tabular
 from app.services.files import Incoming, Rejected, classify, expand_zip
-from app.services.rules import CATALOG, RULE_SET_VERSION, Result, evaluate, link_credit_notes
+from app.services.rules import (
+    CATALOG,
+    RULE_SET_VERSION,
+    Result,
+    _key,
+    evaluate,
+    link_credit_notes,
+)
 
 log = logging.getLogger("app.pipeline")
 PIPELINE_VERSION = "pipeline-1.0.0"
@@ -86,8 +93,10 @@ def _persist_record(st: list[list], r: Record, run: m.AnalysisRun, biz: m.Busine
     common = dict(id=r.id, firm_id=biz.firm_id, business_id=biz.id,
                   document_id=uuid.UUID(r.document_key), analysis_run_id=run.id,
                   currency_code=r.currency or biz.currency_code)
-    raw = {"provenance": r.provenance, "warnings": r.warnings, "source_status": r.source_status,
-           "source_page": r.source_page,
+    if r.kind == "tax_period":  # period inputs feed rules only; kept in findings evidence
+        return
+    raw = {"entity": r.entity, "provenance": r.provenance, "warnings": r.warnings,
+           "source_status": r.source_status, "source_page": r.source_page,
            "credits_applied": [{"credit_note": n, "date": str(d) if d else None,
                                 "amount": str(a) if a is not None else None}
                                for n, d, a in r.credits_applied]}
@@ -245,18 +254,19 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
 
     prior_rows = db.execute(
         select(m.Invoice.id, m.Invoice.invoice_number, m.Invoice.supplier_name,
-               m.Invoice.currency_code, m.Document.original_filename)
+               m.Invoice.currency_code, m.Document.original_filename,
+               m.Invoice.raw_extraction["entity"].astext)
         .join(m.Document, m.Document.id == m.Invoice.document_id)
         .where(m.Invoice.firm_id == biz.firm_id, m.Invoice.business_id == biz.id,
                m.Invoice.analysis_run_id != run.id)).all()
     known_inv = {}
-    for iid, num, _sup, ccy, _fn in prior_rows:
+    for iid, num, _sup, ccy, _fn, ent in prior_rows:
         if num:
-            known_inv.setdefault(num.strip().upper(),
+            known_inv.setdefault(_key(num, ent),
                                  Record(kind="invoice", document_key="", number=num, id=iid,
-                                        currency=ccy))
+                                        currency=ccy, entity=ent))
     link_credit_notes(records, known_inv)
-    results = evaluate(records, [(num, sup, fn) for _, num, sup, _, fn in prior_rows])
+    results = evaluate(records, [(num, sup, fn, ent) for _, num, sup, _, fn, ent in prior_rows])
 
     # invoices first: credit notes may reference them by FK
     st: list[list] = [[], [], [], []]
@@ -298,6 +308,8 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
         "documents_processed": len(accepted),
         "invoices_found": sum(1 for r in records if r.kind == "invoice"),
         "credit_notes_found": sum(1 for r in records if r.kind == "credit_note"),
+        "tax_periods_found": sum(1 for r in records if r.kind == "tax_period"),
+        "entities": sorted({r.entity for r in records if r.entity}),
         "rule_findings": len(findings),
         "statistical_anomalies": ml["anomalies"],
         "documents_needing_review": needs_review_docs,
@@ -336,5 +348,5 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
 
 
 def _period(records: list[Record]) -> dict:
-    ds = [r.issue_date for r in records if r.issue_date]
+    ds = [r.issue_date for r in records if r.issue_date and r.kind != "tax_period"]
     return {"start_date": str(min(ds)) if ds else None, "end_date": str(max(ds)) if ds else None}

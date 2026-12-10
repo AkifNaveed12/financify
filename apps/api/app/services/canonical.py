@@ -96,10 +96,12 @@ class PaymentLine:
 
 @dataclass
 class Record:
-    """One invoice or credit note, from any source."""
-    kind: str  # invoice | credit_note
+    """One invoice, credit note or tax-period row, from any source."""
+    kind: str  # invoice | credit_note | tax_period
     document_key: str  # key of the source document within the upload
     number: str | None = None
+    # source business/branch code when one file holds several (e.g. a business_id column)
+    entity: str | None = None
     issue_date: date | None = None
     due_date: date | None = None
     supplier_name: str | None = None

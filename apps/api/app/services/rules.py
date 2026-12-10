@@ -9,7 +9,9 @@ from decimal import Decimal
 
 from app.services.canonical import Record, q2
 
-RULE_SET_VERSION = "ruleset-1.0.0"
+RULE_SET_VERSION = "ruleset-1.1.0"
+# An input-tax claim this many times the median of the same business's other periods is a spike.
+TAX_SPIKE_FACTOR = Decimal(2)
 ZERO = Decimal(0)
 
 
@@ -71,6 +73,13 @@ CATALOG: dict[str, RuleDef] = {r.rule_id: r for r in [
             "Payment dated before invoice", "A listed payment precedes the invoice issue date."),
     RuleDef("CUR_MISMATCH_001", "1.0.0", "data_quality", "medium", "Currency mismatch",
             "Payments and linked credit notes must use the document currency."),
+    RuleDef("TAX_INPUT_SPIKE_001", "1.0.0", "tax_pattern", "medium", "Input tax spike",
+            "Input tax claimed for a period is more than twice the median of the same "
+            "business's other periods in the upload (needs at least two other periods)."),
+    RuleDef("TAX_INPUT_OUTPUT_001", "1.0.0", "tax_pattern", "medium",
+            "Input tax exceeds output tax",
+            "Input tax claimed for a period is higher than the output tax on that business's "
+            "sales invoices in the same period, net of credit notes."),
 ]}
 
 
@@ -335,8 +344,9 @@ def check_currency(r: Record, credits: list[Record]) -> Result:
                   inputs={"document_currency": r.currency, "other": ", ".join(bad)})
 
 
-def _key(number: str | None) -> str | None:
-    return number.strip().upper() if number else None
+def _key(number: str | None, entity: str | None = None) -> tuple | None:
+    """Document numbers are unique per business: (entity, number)."""
+    return ((entity or "").strip().upper(), number.strip().upper()) if number else None
 
 
 def link_credit_notes(records: list[Record], known_invoices: dict[str, Record] | None = None):
@@ -344,16 +354,17 @@ def link_credit_notes(records: list[Record], known_invoices: dict[str, Record] |
     invoices = {**(known_invoices or {})}
     for r in records:
         if r.kind == "invoice" and _key(r.number):
-            invoices.setdefault(_key(r.number), r)
+            invoices.setdefault(_key(r.number, r.entity), r)
     for c in records:
         if c.kind == "credit_note" and c.related_invoice_number:
-            inv = invoices.get(_key(c.related_invoice_number))
+            inv = invoices.get(_key(c.related_invoice_number, c.entity))
             if inv is not None and (inv.currency == c.currency or not inv.currency):
                 c.related_invoice_id = inv.id
-    credit_by_no = {_key(c.number): c for c in records if c.kind == "credit_note" and c.number}
+    credit_by_no = {_key(c.number, c.entity): c for c in records
+                    if c.kind == "credit_note" and c.number}
     for inv in records:
         for cn_no, _, _ in (inv.credits_applied if inv.kind == "invoice" else []):
-            c = credit_by_no.get(_key(cn_no))
+            c = credit_by_no.get(_key(cn_no, inv.entity))
             if c is not None and c.related_invoice_id is None:
                 c.related_invoice_id = inv.id
                 c.related_invoice_number = c.related_invoice_number or inv.number
@@ -361,9 +372,9 @@ def link_credit_notes(records: list[Record], known_invoices: dict[str, Record] |
 
 def check_credit_applied(inv: Record, credits: list[Record]) -> list[Result]:
     out = []
-    by_no = {_key(c.number): c for c in credits}
+    by_no = {_key(c.number, c.entity): c for c in credits}
     for cn_no, _, amt in inv.credits_applied:
-        c = by_no.get(_key(cn_no))
+        c = by_no.get(_key(cn_no, inv.entity))
         if c is None or c.total is None or amt is None:
             out.append(_ne("CN_APPLIED_001", inv, f"Credit note {cn_no} not in the uploaded "
                                                    "records or amount missing."))
@@ -377,17 +388,17 @@ def check_credit_applied(inv: Record, credits: list[Record]) -> list[Result]:
     return out
 
 
-def check_duplicates(records: list[Record], prior: list[tuple[str, str | None, str]]
-                     ) -> list[Result]:
-    """prior: (number, supplier, source_label) already stored for this business."""
+def check_duplicates(records: list[Record], prior: list[tuple]) -> list[Result]:
+    """prior: (number, supplier, source_label, entity) already stored for this business."""
     seen: dict[tuple, list] = {}
-    for num, sup, label in prior:
-        seen.setdefault((_key(num), (sup or "").strip().upper(), "invoice"), []).append(label)
+    for num, sup, label, *ent in prior:
+        seen.setdefault((_key(num, ent[0] if ent else None), (sup or "").strip().upper(),
+                         "invoice"), []).append(label)
     out = []
     for r in records:
         if not _key(r.number):
             continue
-        k = (_key(r.number), (r.supplier_name or "").strip().upper(), r.kind)
+        k = (_key(r.number, r.entity), (r.supplier_name or "").strip().upper(), r.kind)
         if k in seen:
             out.append(Result("DUP_NUMBER_001", "needs_review", r,
                               title=f"Possible duplicate: {_label(r)}",
@@ -408,6 +419,8 @@ def evaluate(records: list[Record], prior_numbers: list[tuple[str, str | None, s
         if c.kind == "credit_note" and c.related_invoice_id in by_id:
             credits_for.setdefault(c.related_invoice_id, []).append(c)
     results: list[Result] = []
+    tax_rows = [r for r in records if r.kind == "tax_period"]
+    records = [r for r in records if r.kind != "tax_period"]
     for r in records:
         results.append(check_required(r))
         results += check_lines(r)
@@ -421,4 +434,77 @@ def evaluate(records: list[Record], prior_numbers: list[tuple[str, str | None, s
         else:
             results.append(check_credit_link(r))
     results += check_duplicates(records, list(prior_numbers))
+    results += check_tax_periods(tax_rows, records)
     return results
+
+
+def _median(vals: list[Decimal]) -> Decimal:
+    v = sorted(vals)
+    mid = len(v) // 2
+    return v[mid] if len(v) % 2 else (v[mid - 1] + v[mid]) / 2
+
+
+def _period_label(t: Record) -> str:
+    return f"{t.entity + ' ' if t.entity else ''}{t.number}"
+
+
+def check_tax_periods(tax_rows: list[Record], records: list[Record]) -> list[Result]:
+    """Period-level input tax checks, per business (entity). Deterministic thresholds.
+
+    Outcomes are review prompts (needs_review), not errors: a high claim can be legitimate.
+    """
+    out: list[Result] = []
+    by_entity: dict = {}
+    for t in tax_rows:
+        by_entity.setdefault(t.entity, []).append(t)
+    output_tax: dict = {}
+    has_sales: set = set()
+    for r in records:
+        if r.issue_date is None or r.tax_total is None:
+            continue
+        k = (r.entity, f"{r.issue_date:%Y-%m}")
+        sign = 1 if r.kind == "invoice" else -1
+        output_tax[k] = output_tax.get(k, ZERO) + sign * r.tax_total
+        if r.kind == "invoice":
+            has_sales.add(k)
+    for rows in by_entity.values():
+        for t in rows:
+            label = _period_label(t)
+            others = [o.tax_total for o in rows if o is not t]
+            if len(others) < 2:
+                out.append(_ne("TAX_INPUT_SPIKE_001", t, "Fewer than two other periods to "
+                                                         "compare with."))
+            else:
+                med = q2(_median(others))
+                inputs = {"input_tax": _s(t.tax_total), "median_other_periods": _s(med),
+                          "factor": _s(TAX_SPIKE_FACTOR)}
+                if med > ZERO and t.tax_total > med * TAX_SPIKE_FACTOR:
+                    out.append(Result(
+                        "TAX_INPUT_SPIKE_001", "needs_review", t,
+                        title=f"Input tax spike: {label}",
+                        summary=(f"Input tax claimed for {label} is {q2(t.tax_total)}, more "
+                                 f"than {TAX_SPIKE_FACTOR} times the median {med} of the other "
+                                 f"{len(others)} periods. Check the purchase invoices behind "
+                                 "this claim."),
+                        expected=med, observed=q2(t.tax_total), inputs=inputs))
+                else:
+                    out.append(Result("TAX_INPUT_SPIKE_001", "passed", t, inputs=inputs))
+            k = (t.entity, t.number)
+            if k not in has_sales:
+                out.append(_ne("TAX_INPUT_OUTPUT_001", t, "No sales invoices with tax for this "
+                                                          "business and period."))
+                continue
+            otax = q2(output_tax[k])
+            inputs = {"input_tax": _s(t.tax_total), "output_tax": _s(otax)}
+            if t.tax_total > otax:
+                out.append(Result(
+                    "TAX_INPUT_OUTPUT_001", "needs_review", t,
+                    title=f"Input tax exceeds output tax: {label}",
+                    summary=(f"Input tax claimed for {label} is {q2(t.tax_total)}, but output "
+                             f"tax on that period's sales invoices (net of credit notes) is "
+                             f"{otax}. Confirm the purchases and whether a carry-forward or "
+                             "refund position is expected."),
+                    expected=otax, observed=q2(t.tax_total), inputs=inputs))
+            else:
+                out.append(Result("TAX_INPUT_OUTPUT_001", "passed", t, inputs=inputs))
+    return out

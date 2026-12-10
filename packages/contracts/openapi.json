@@ -1382,7 +1382,8 @@
           "duplicate_candidate",
           "date_or_reference_issue",
           "statistical_anomaly",
-          "regulatory_finding"
+          "regulatory_finding",
+          "tax_pattern"
         ],
         "title": "FindingCategory",
         "type": "string"

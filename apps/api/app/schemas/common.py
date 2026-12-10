@@ -57,6 +57,7 @@ class FindingCategory(StrEnum):
     date_or_reference_issue = "date_or_reference_issue"
     statistical_anomaly = "statistical_anomaly"
     regulatory_finding = "regulatory_finding"
+    tax_pattern = "tax_pattern"
 
 
 class FindingSourceType(StrEnum):

@@ -74,6 +74,7 @@ const CATEGORY: Record<FindingCategory, StatusView> = {
   credit_note_reconciliation: { label: "Credit note reconciliation", tone: "warning" },
   statistical_anomaly: { label: "Unusual pattern", tone: "warning" },
   regulatory_finding: { label: "Regulatory evidence", tone: "neutral" },
+  tax_pattern: { label: "Tax pattern", tone: "warning" },
 };
 
 const SOURCE: Record<FindingSourceType, StatusView> = {
@@ -102,6 +103,7 @@ export const FINDING_GROUPS = [
     categories: ["data_quality", "arithmetic_mismatch", "date_or_reference_issue", "duplicate_candidate"],
   },
   { id: "reconciliation", label: "Reconciliation", categories: ["payment_reconciliation", "credit_note_reconciliation"] },
+  { id: "tax", label: "Tax patterns", categories: ["tax_pattern"] },
   { id: "anomaly", label: "Statistical anomalies", categories: ["statistical_anomaly"] },
   { id: "regulatory", label: "Regulatory", categories: ["regulatory_finding"] },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; categories: readonly FindingCategory[] }>;

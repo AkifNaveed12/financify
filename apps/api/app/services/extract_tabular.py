@@ -4,6 +4,7 @@ Every data row becomes a Record or an explicit warning; nothing is dropped silen
 """
 import io
 import re
+from datetime import date
 
 from app.services.canonical import Extraction, Line, Record, parse_date, parse_decimal
 
@@ -26,6 +27,7 @@ HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "related_invoice_number": ("original_document_id", "original invoice", "against invoice"),
     "reason": ("reason",),
     "currency": ("currency", "currency_code"),
+    "entity": ("business_id", "business id", "entity", "branch", "company", "company_id"),
 }
 LINE_ALIASES: dict[str, tuple[str, ...]] = {
     "number": ("document_id", "invoice #", "invoice number"),
@@ -38,6 +40,16 @@ LINE_ALIASES: dict[str, tuple[str, ...]] = {
     "tax_amount": ("tax_pkr", "tax"),
     "line_total": ("total_pkr", "total", "amount"),
 }
+# Period-level tax inputs (e.g. a "Monthly input tax" sheet).
+TAX_ALIASES: dict[str, tuple[str, ...]] = {
+    "entity": HEADER_ALIASES["entity"],
+    "period": ("period", "month", "tax period", "tax_period"),
+    "input_tax": ("input_tax_claimed_pkr", "input tax claimed", "input tax", "input_tax",
+                  "input_tax_pkr"),
+}
+# Sheets that document the workbook rather than hold records.
+NOTE_SHEETS = {"readme", "read me", "notes", "instructions", "about", "test cases",
+               "data dictionary"}
 INVOICE_TYPES = {"sale", "sale invoice", "invoice", "sales invoice", "tax invoice"}
 CREDIT_TYPES = {"credit_note", "credit note", "cn", "sale return"}
 
@@ -56,11 +68,12 @@ def _map_header(row: list, aliases: dict) -> dict[str, int]:
     return found
 
 
-def _detect_header(rows: list[list], aliases: dict, scan: int = 10) -> tuple[int, dict] | None:
+def _detect_header(rows: list[list], aliases: dict, scan: int = 10,
+                   min_fields: int = 3) -> tuple[int, dict] | None:
     best = None
     for i, row in enumerate(rows[:scan]):
         m = _map_header(row, aliases)
-        if len(m) >= 3 and (best is None or len(m) > len(best[1])):
+        if len(m) >= min_fields and (best is None or len(m) > len(best[1])):
             best = (i, m)
     return best
 
@@ -75,6 +88,42 @@ def _cell(row: list, idx: int | None):
     if v is None or (isinstance(v, float) and v != v):
         return None
     return v
+
+
+def _period_start(v) -> date | None:
+    """'2026-09', '2026-09-01', 'Sep 2026' -> first day of that month."""
+    if v is None:
+        return None
+    m = re.fullmatch(r"(\d{4})-(\d{1,2})", str(v).strip())
+    if m:
+        return date(int(m[1]), int(m[2]), 1)
+    d = parse_date(v) or parse_date(f"1 {v}")
+    return d.replace(day=1) if d else None
+
+
+def _tax_rows(name: str, rows: list[list], th: tuple[int, dict], document_key: str,
+              ex: Extraction) -> list[Record]:
+    hdr_idx, cols = th
+    out = []
+    for ri, row in enumerate(rows[hdr_idx + 1:], start=hdr_idx + 2):
+        if all(_cell(row, i) is None for i in range(len(row))):
+            continue
+        start = _period_start(_cell(row, cols.get("period")))
+        amount = parse_decimal(_cell(row, cols.get("input_tax")))
+        if start is None or amount is None:
+            ex.warnings.append(f"Sheet '{name}' row {ri}: period or input tax missing or "
+                               "unreadable - not imported.")
+            continue
+        ent = _cell(row, cols.get("entity"))
+        r = Record(kind="tax_period", document_key=document_key, number=f"{start:%Y-%m}",
+                   entity=str(ent) if ent is not None else None, issue_date=start,
+                   tax_total=amount, currency="PKR" if _currency_from_headers(rows[hdr_idx])
+                   else None, source_sheet=name, source_row=ri)
+        r.provenance.update({"adapter": "tabular_v1", "role": "input_tax",
+                             "raw": {"period": str(_cell(row, cols.get("period"))),
+                                     "input_tax": str(_cell(row, cols.get("input_tax")))}})
+        out.append(r)
+    return out
 
 
 def _currency_from_headers(header: list) -> str | None:
@@ -108,6 +157,16 @@ def extract_tabular(data: bytes, filename: str, document_key: str, max_rows: int
         meta = {"sheet": name, "rows": len(rows), "columns": max((len(r) for r in rows),
                                                                   default=0)}
         ex.metadata["sheets"].append(meta)
+        if _norm(name) in NOTE_SHEETS:
+            meta["role"] = "notes"
+            continue
+        th = _detect_header(rows, TAX_ALIASES, min_fields=2)
+        if th and {"period", "input_tax"} <= th[1].keys():
+            meta["role"] = "input_tax"
+            meta["header_row"] = th[0] + 1
+            for r in _tax_rows(name, rows, th, document_key, ex):
+                records[f"tax:{r.entity}:{r.number}:{r.source_row}"] = r
+            continue
         lh = _detect_header(rows, LINE_ALIASES)
         hh = _detect_header(rows, HEADER_ALIASES)
         if lh and "line_number" in lh[1] and "description" in lh[1]:
@@ -144,7 +203,9 @@ def extract_tabular(data: bytes, filename: str, document_key: str, max_rows: int
                 continue
             raw = {f: (str(_cell(row, i)) if _cell(row, i) is not None else None)
                    for f, i in cols.items()}
+            ent = _cell(row, cols.get("entity"))
             r = Record(kind=kind, document_key=document_key, number=number,
+                       entity=str(ent) if ent is not None else None,
                        source_sheet=name, source_row=ri)
             r.issue_date = parse_date(_cell(row, cols.get("issue_date")))
             r.due_date = parse_date(_cell(row, cols.get("due_date")))
@@ -177,18 +238,21 @@ def extract_tabular(data: bytes, filename: str, document_key: str, max_rows: int
             if raw.get("issue_date") and r.issue_date is None:
                 r.warnings.append(f"Unparseable issue date '{raw['issue_date']}'.")
             r.provenance.update({"adapter": "tabular_v1", "raw": raw, "mapping": mapping})
-            if number in records:
+            key = f"{r.entity or ''}|{number}"  # numbering is per business
+            if key in records:
                 ex.warnings.append(f"Sheet '{name}' row {ri}: document number repeated "
                                    "within the workbook.")
-                number = f"{number}#row{ri}"
-            records[number] = r
+                key = f"{key}#row{ri}"
+            records[key] = r
 
     for name, hdr_idx, cols, rows in line_sheets:
         for ri, row in enumerate(rows[hdr_idx + 1:], start=hdr_idx + 2):
             if all(_cell(row, i) is None for i in range(len(row))):
                 continue
             num = _cell(row, cols.get("number"))
-            parent = records.get(str(num)) if num is not None else None
+            parent = (next((r for r in records.values()
+                            if r.number == str(num) and r.kind != "tax_period"), None)
+                      if num is not None else None)
             if parent is None:
                 ex.warnings.append(f"Sheet '{name}' row {ri}: line references unknown "
                                    f"document '{num}' - not imported.")
@@ -215,7 +279,7 @@ def extract_tabular(data: bytes, filename: str, document_key: str, max_rows: int
     ex.records = list(records.values())
     if not ex.records:
         ex.status = "needs_review"
-        ex.warnings.append("No invoice or credit-note rows were recognised.")
+        ex.warnings.append("No invoice, credit-note or tax-period rows were recognised.")
     elif ex.warnings or any(r.warnings for r in ex.records):
         ex.status = "completed_with_warnings"
     return ex

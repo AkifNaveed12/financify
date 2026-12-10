@@ -70,6 +70,18 @@ def _load():
     return joblib.load(MODEL_PATH), json.loads(META_PATH.read_text())
 
 
+FEATURE_LABEL = {
+    "n_invoices": "number of invoices", "n_credit_notes": "number of credit notes",
+    "log_sales_total": "total sales", "credit_ratio": "credits as a share of sales",
+    "tax_ratio": "tax as a share of sales", "zero_rated_share": "share of zero-tax invoices",
+    "unpaid_ratio": "share left unpaid", "top_customer_share": "reliance on one customer",
+    "max_invoice_share": "size of the largest invoice"}
+
+
+def _unit(entity: str | None, d) -> str:
+    return f"{entity} {d:%Y-%m}" if entity else f"{d:%Y-%m}"
+
+
 def score_run(db: Session, run: m.AnalysisRun, biz: m.Business) -> dict:
     result = {"anomalies": 0, "model_run_ids": [], "limitations": [],
               "feature_schema_version": FEATURE_SCHEMA_VERSION}
@@ -85,25 +97,28 @@ def score_run(db: Session, run: m.AnalysisRun, biz: m.Business) -> dict:
 
     inv_rows = db.execute(select(m.Invoice.invoice_number, m.Invoice.issue_date, m.Invoice.total,
                                  m.Invoice.subtotal, m.Invoice.tax_total,
-                                 m.Invoice.outstanding_reported, m.Invoice.customer_name)
+                                 m.Invoice.outstanding_reported, m.Invoice.customer_name,
+                                 m.Invoice.raw_extraction["entity"].astext)
                           .where(m.Invoice.firm_id == biz.firm_id,
                                  m.Invoice.business_id == biz.id)).all()
     cn_rows = db.execute(select(m.CreditNote.credit_note_number, m.CreditNote.issue_date,
-                                m.CreditNote.total)
+                                m.CreditNote.total,
+                                m.CreditNote.raw_extraction["entity"].astext)
                          .where(m.CreditNote.firm_id == biz.firm_id,
                                 m.CreditNote.business_id == biz.id)).all()
     months: dict[str, dict] = defaultdict(lambda: {"inv": {}, "cn": {}})
     undated = 0
-    for num, d, tot, sub, tax, outst, cust in inv_rows:
+    # one unit per business (entity) and month: several businesses in one file never mix
+    for num, d, tot, sub, tax, outst, cust, ent in inv_rows:
         if d is None:
             undated += 1
             continue
         # same number from two sources (e.g. PDF + workbook) counts once
-        months[f"{d:%Y-%m}"]["inv"].setdefault(num or id(d), dict(
+        months[_unit(ent, d)]["inv"].setdefault(num or id(d), dict(
             total=tot, subtotal=sub, tax=tax, outstanding=outst, customer=cust))
-    for num, d, tot in cn_rows:
+    for num, d, tot, ent in cn_rows:
         if d is not None:
-            months[f"{d:%Y-%m}"]["cn"].setdefault(num or id(d), dict(total=tot))
+            months[_unit(ent, d)]["cn"].setdefault(num or id(d), dict(total=tot))
 
     import numpy as np
 
@@ -127,8 +142,8 @@ def score_run(db: Session, run: m.AnalysisRun, biz: m.Business) -> dict:
     result["model_run_ids"].append(str(mr.id))
     if ineligible:
         result["limitations"].append(
-            f"{len(ineligible)} month(s) had fewer than {MIN_INVOICES} invoices and were not "
-            "scored for statistical anomalies.")
+            f"{len(ineligible)} business-month(s) had fewer than {MIN_INVOICES} invoices and "
+            "were not scored for statistical anomalies.")
     result["limitations"].append("The anomaly model was trained on synthetic data; its "
                                  "evaluation metrics are synthetic-only, not real-world.")
     if not eligible:
@@ -149,8 +164,10 @@ def score_run(db: Session, run: m.AnalysisRun, biz: m.Business) -> dict:
             source_type="unsupervised_model", category="statistical_anomaly", severity="low",
             title=f"Unusual pattern in {mo}",
             summary=("This month's invoice pattern differs from the synthetic baseline the "
-                     "model was trained on. This is an investigation signal, not evidence of "
-                     "an error or non-compliance."),
+                     "model was trained on, mostly in "
+                     + ", ".join(FEATURE_LABEL.get(f, f) for f, _, _ in top)
+                     + ". This is an investigation signal, not evidence of an error or "
+                     "non-compliance."),
             model_run_id=mr.id, fingerprint=f"ML:{mr.model_version}:{mo}",
             details={"month": mo, "anomaly_score": round(float(sc), 4),
                      "score_type": "isolation_forest_anomaly_score",

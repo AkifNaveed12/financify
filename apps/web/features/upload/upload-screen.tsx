@@ -2,12 +2,13 @@
 
 import { FileUp, Trash2, UploadCloud } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StatusBadge } from "@/components/data/status-badge";
 import { InlineAlert } from "@/components/feedback/inline-alert";
 import { PageHeader } from "@/components/layout/page-header";
 import { Section } from "@/components/layout/section";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useBusinesses } from "@/features/businesses/queries";
 import { useMeta } from "@/features/system/queries";
 import { useBusinessContext } from "@/hooks/use-business-context";
 import type { UploadResponse } from "@/lib/api/contract";
@@ -23,7 +24,13 @@ import { JobTracker } from "./job-tracker";
 type Phase = "select" | "uploading" | "done";
 
 export function UploadScreen() {
-  const { businessId, withBusiness } = useBusinessContext();
+  const { businessId, setBusinessId, withBusiness } = useBusinessContext();
+  const businesses = useBusinesses({ limit: 100 });
+  const firstBusiness = businesses.data?.data[0]?.business_id;
+  // Uploads are always filed under a business: default to the first one instead of blocking.
+  useEffect(() => {
+    if (!businessId && firstBusiness) setBusinessId(firstBusiness);
+  }, [businessId, firstBusiness, setBusinessId]);
   const meta = useMeta();
   const rules = uploadRules(meta.data);
   const [files, setFiles] = useState<File[]>([]);

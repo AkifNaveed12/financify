@@ -34,6 +34,9 @@ def _warm() -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     threading.Thread(target=_warm, daemon=True).start()
+    if get_settings().database_url:
+        from app.services import worker
+        worker.start()
     yield
 
 

@@ -85,6 +85,13 @@ class AnalysisRun(Base):
     warnings: Mapped[list] = mapped_column(JSONB, default=list)
     started_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
+    # background job state (migration 0003)
+    stage: Mapped[str | None]
+    progress_done: Mapped[int] = mapped_column(default=0)
+    progress_total: Mapped[int] = mapped_column(default=0)
+    heartbeat_at: Mapped[datetime | None]
+    attempts: Mapped[int] = mapped_column(default=0)
+    rejected_files: Mapped[list] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = ts()
 
 

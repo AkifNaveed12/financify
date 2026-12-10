@@ -37,6 +37,15 @@ def upload(path: str, data: bytes, mime: str) -> None:
         raise ApiError(502, "STORAGE_ERROR", "Could not store the file.")
 
 
+def download(path: str) -> bytes:
+    c, b = _client()
+    with c:
+        r = c.get(f"/object/{b}/{path}")
+    if r.status_code != 200:
+        raise RuntimeError(f"Could not read stored file: HTTP {r.status_code}")
+    return r.content
+
+
 def signed_url(path: str, expires_in: int = 120) -> str:
     c, b = _client()
     with c:

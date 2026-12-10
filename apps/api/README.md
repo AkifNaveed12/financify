@@ -46,7 +46,8 @@ never needs the service-role key.
 | `GET /health`, `GET /ready` | ready = DB + storage reachable |
 | `GET /api/v1/meta` | limits, supported types, capabilities |
 | `GET/POST /businesses`, `GET/PATCH /businesses/{id}` | firm-scoped |
-| `POST /uploads` | **synchronous**: returns 200 with `report_id` once analysis has finished; `job_id` is always null (no job polling) |
+| `POST /uploads` | **202**: files are validated and stored, analysis is queued; returns `job_id` (= `upload_id`). Duplicates still answer 409 immediately |
+| `GET /jobs/{id}` | status, current stage, files read so far, `report_id` when done, error when failed. Poll it (the frontend's JobTracker does) |
 | `GET /uploads/{id}` | upload = analysis run |
 | `GET /documents`, `/documents/{id}`, `/documents/{id}/download` | download = 120 s signed URL |
 | `GET /invoices`, `/invoices/{id}`, `GET /credit-notes` | money as decimal strings |
@@ -54,7 +55,16 @@ never needs the service-role key.
 | `GET /reports`, `/reports/{id}` | persisted run results, limitations, per-rule evaluation counts |
 | `POST /analysis/{report_id}/explanations` | inline LLM explanation (Gemini → Groq), validated; `unavailable` when it fails |
 | `GET /reports/{id}/export` | **501**, not built (P1) |
-| jobs, job cancel, regulatory sources | not built (no worker, no verified RAG corpus) |
+| job cancel, regulatory sources | not built yet |
+
+## Background processing
+
+Uploads run on an in-process worker over a Postgres-backed queue (`app/services/worker.py`):
+`analysis_runs` rows are the jobs, claimed with `FOR UPDATE SKIP LOCKED`, and files are re-read
+from private storage, so a restart loses nothing. A run whose heartbeat is older than 5 minutes is
+claimed again, up to 3 attempts, then marked failed with a report saying so. Analysis rows are
+written in one transaction, so a crash never leaves a half-saved run. No Redis/Valkey is needed;
+move the loop to a separate Render worker service when one instance is not enough.
 
 ## What the pipeline does
 

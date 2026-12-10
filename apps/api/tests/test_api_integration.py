@@ -13,6 +13,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.security import Principal, get_principal
 from app.main import app
+from app.services import worker
 
 pytestmark = pytest.mark.skipif(not get_settings().database_url, reason="no DATABASE_URL")
 FX = Path(__file__).parent / "fixtures"
@@ -91,9 +92,18 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
              ("files", ("INV-2026-27-00031.pdf", inv31, "application/pdf")),
              ("files", ("notes.txt", b"hello", "text/plain"))]
     r = client.post("/api/v1/uploads", data={"business_id": biz}, files=files)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 202, r.text
     up = r.json()["data"]
-    assert up["job_id"] is None and up["report_id"]
+    assert up["job_id"] == up["upload_id"] and up["report_id"] is None
+    assert up["status"] == "queued"
+    job = client.get(f"/api/v1/jobs/{up['job_id']}").json()["data"]
+    assert job["status"] == "queued" and job["progress"] == {"completed_units": 0,
+                                                             "total_units": 2}
+    assert worker.drain([pa.firm_id]) == 1
+    job = client.get(f"/api/v1/jobs/{up['job_id']}").json()["data"]
+    assert job["status"] == "completed_with_warnings" and job["report_id"]
+    assert job["progress"] == {"completed_units": 2, "total_units": 2}
+    up["report_id"] = job["report_id"]
     assert len(up["accepted_files"]) == 2
     assert {x["code"] for x in up["rejected_files"]} == {"INVALID_ARCHIVE",
                                                           "UNSUPPORTED_FILE_TYPE"}
@@ -126,7 +136,8 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
            b"INV-T-1,Sale Invoice,01 Oct 2026,30 Sep 2026,ACME,1000,160,1200,1200\n")
     r = client.post("/api/v1/uploads", data={"business_id": biz},
                     files=[("files", ("ledger.csv", csv, "text/csv"))])
-    rid = r.json()["data"]["report_id"]
+    assert r.status_code == 202 and worker.drain([pa.firm_id]) == 1
+    rid = client.get(f"/api/v1/jobs/{r.json()['data']['job_id']}").json()["data"]["report_id"]
     fs = client.get("/api/v1/findings", params={"report_id": rid}).json()["data"]
     rules = {f["rule_id"]: f for f in fs}
     assert rules["ARITH_TOTAL_001"]["expected_value"] == "1160.00"
@@ -172,7 +183,7 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
                  f"/api/v1/findings/{fid}", f"/api/v1/invoices/{invs[0]['invoice_id']}",
                  f"/api/v1/documents/{docs['data'][0]['document_id']}",
                  f"/api/v1/documents/{docs['data'][0]['document_id']}/download",
-                 f"/api/v1/uploads/{up['upload_id']}"):
+                 f"/api/v1/uploads/{up['upload_id']}", f"/api/v1/jobs/{up['job_id']}"):
         assert client.get(path).status_code == 404, path
     assert client.post(f"/api/v1/findings/{fid}/review",
                        json={"action": "accept"}).status_code == 404
@@ -192,3 +203,22 @@ def test_rls_blocks_anonymous_role():
         c.execute(text("set local role anon"))
         with pytest.raises(sa_exc.DBAPIError):
             c.execute(text("select count(*) from app.businesses")).scalar()
+
+
+def test_failed_processing_ends_as_failed_job_with_report(env, monkeypatch):
+    client, current, (pa, _) = env
+    biz = client.post("/api/v1/businesses", json={"name": "Crash Co"}).json()["data"]
+    from app.services import pipeline
+
+    def boom(*a, **k):
+        raise RuntimeError("extractor crashed")
+    monkeypatch.setattr(pipeline, "_extract", boom)
+    csv = b"Invoice #,Date,net_pkr,tax_pkr,total_pkr\nINV-X-1,01 Oct 2026,100,16,116\n"
+    r = client.post("/api/v1/uploads", data={"business_id": biz["business_id"]},
+                    files=[("files", ("crash.csv", csv, "text/csv"))])
+    assert r.status_code == 202 and worker.drain([pa.firm_id]) == 1
+    job = client.get(f"/api/v1/jobs/{r.json()['data']['job_id']}").json()["data"]
+    assert job["status"] == "failed" and job["error"]["code"] == "PROCESSING_FAILED"
+    assert "extractor crashed" not in job["error"]["message"]  # no internals leak
+    rep = client.get(f"/api/v1/reports/{job['report_id']}").json()["data"]
+    assert rep["status"] == "failed"

@@ -214,6 +214,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Job */
+        get: operations["get_job_api_v1_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meta": {
         parameters: {
             query?: never;
@@ -313,7 +330,8 @@ export interface paths {
         put?: never;
         /**
          * Create Upload
-         * @description Synchronous: validates, stores, extracts and analyses before responding (200).
+         * @description Validates and stores the files, queues the analysis and returns 202 with a job_id.
+         *     Poll GET /jobs/{job_id}; the report_id appears when processing finishes.
          */
         post: operations["create_upload_api_v1_uploads_post"];
         delete?: never;
@@ -539,6 +557,11 @@ export interface components {
         /** DataResponse[InvoiceDetail] */
         DataResponse_InvoiceDetail_: {
             data: components["schemas"]["InvoiceDetail"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** DataResponse[Job] */
+        DataResponse_Job_: {
+            data: components["schemas"]["Job"];
             meta: components["schemas"]["Meta"];
         };
         /** DataResponse[ReportDetail] */
@@ -1061,6 +1084,40 @@ export interface components {
             /** Total Amount */
             total_amount?: string | null;
         };
+        /** Job */
+        Job: {
+            /** Created At */
+            created_at: string;
+            error?: components["schemas"]["JobError"] | null;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Message */
+            message?: string | null;
+            progress?: components["schemas"]["JobProgress"] | null;
+            /** Report Id */
+            report_id?: string | null;
+            stage: components["schemas"]["JobStatus"];
+            status: components["schemas"]["JobStatus"];
+            /** Updated At */
+            updated_at: string;
+        };
+        /** JobError */
+        JobError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** JobProgress */
+        JobProgress: {
+            /** Completed Units */
+            completed_units: number;
+            /** Total Units */
+            total_units: number;
+        };
         /**
          * JobStatus
          * @enum {string}
@@ -1373,7 +1430,7 @@ export interface components {
         Severity: "low" | "medium" | "high";
         /**
          * UploadResult
-         * @description Synchronous MVP: processing completes before the response; job_id is always null.
+         * @description Files are stored and analysis is queued; poll GET /jobs/{job_id} for the report.
          */
         UploadResult: {
             /** Accepted Files */
@@ -3266,6 +3323,136 @@ export interface operations {
             };
         };
     };
+    get_job_api_v1_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_Job_"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     api_meta_api_v1_meta_get: {
         parameters: {
             query?: never;
@@ -3935,7 +4122,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

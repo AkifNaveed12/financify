@@ -62,7 +62,7 @@ class RejectedFile(BaseModel):
 
 
 class UploadResult(BaseModel):
-    """Synchronous MVP: processing completes before the response; job_id is always null."""
+    """Files are stored and analysis is queued; poll GET /jobs/{job_id} for the report."""
     upload_id: UUID
     job_id: UUID | None = None
     report_id: UUID | None = None

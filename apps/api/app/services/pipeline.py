@@ -181,19 +181,24 @@ def _s(v):
     return None if v is None else str(v)
 
 
-def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str, bytes]],
-               source_label: str | None):
+def accept_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str, bytes]],
+                  source_label: str | None):
+    """Validate, de-duplicate and store the files, then queue the run for the worker.
+
+    Returns (run, accepted_documents, rejected). When every file is a duplicate nothing is
+    persisted (the caller answers 409).
+    """
     s = get_settings()
     run = m.AnalysisRun(firm_id=biz.firm_id, business_id=biz.id, initiated_by=p.user_id,
-                        status="running", pipeline_version=PIPELINE_VERSION,
+                        status="queued", stage="queued", pipeline_version=PIPELINE_VERSION,
                         extraction_version=EXTRACTION_VERSION,
                         normalization_version=NORMALIZATION_VERSION,
                         rule_set_version=RULE_SET_VERSION, source_label=source_label,
-                        started_at=_now(), warnings=[])
+                        warnings=[])
     db.add(run)
     db.flush()
 
-    accepted: list[tuple[m.Document, Incoming]] = []
+    docs: list[m.Document] = []
     rejected: list[Rejected] = []
     items: list[Incoming] = []
     for name, data in files[: s.max_files]:
@@ -223,24 +228,55 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
         doc_id = uuid.uuid4()
         path = f"firms/{biz.firm_id}/businesses/{biz.id}/documents/{doc_id}/original{it.ext}"
         uploads.append((path, it.data, it.mime))
-        # shortcut: a failure after this point leaves an orphan object in private storage;
-        # add a cleanup sweep when uploads become async.
-        doc = m.Document(id=doc_id, firm_id=biz.firm_id, business_id=biz.id,
-                         analysis_run_id=run.id, uploaded_by=p.user_id,
-                         storage_bucket=s.storage_bucket, storage_path=path,
-                         original_filename=it.filename, mime_type=it.mime,
-                         file_extension=it.ext, file_size_bytes=len(it.data), sha256=it.sha256,
-                         processing_status="processing", metadata_={})
-        db.add(doc)
-        accepted.append((doc, it))
+        docs.append(m.Document(id=doc_id, firm_id=biz.firm_id, business_id=biz.id,
+                               analysis_run_id=run.id, uploaded_by=p.user_id,
+                               storage_bucket=s.storage_bucket, storage_path=path,
+                               original_filename=it.filename, mime_type=it.mime,
+                               file_extension=it.ext, file_size_bytes=len(it.data),
+                               sha256=it.sha256, processing_status="uploaded", metadata_={}))
+    if not docs and rejected and all(r.code == "DUPLICATE_FILE" for r in rejected):
+        db.rollback()  # the endpoint answers 409; an all-duplicate attempt is not a run
+        return run, [], rejected
+    # shortcut: if the commit below fails, stored objects are orphaned; add a sweep job.
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda u: storage.upload(*u), uploads))
+    db.add_all(docs)
     db.flush()
-    db.add_all([m.AnalysisDocument(analysis_run_id=run.id, document_id=d.id)
-                for d, _ in accepted])
+    db.add_all([m.AnalysisDocument(analysis_run_id=run.id, document_id=d.id) for d in docs])
+    run.rejected_files = [vars(x) for x in rejected]
+    run.progress_total = len(docs)
+    db.commit()
+    return run, docs, rejected
 
+
+def _stage(db: Session, run: m.AnalysisRun, stage: str) -> None:
+    """Persist progress so GET /jobs shows the real stage; doubles as the worker heartbeat."""
+    run.stage = stage
+    run.heartbeat_at = _now()
+    db.commit()
+
+
+def process_run(db: Session, run_id: uuid.UUID) -> m.Report:
+    """Run extraction, rules, ML and reporting for a queued upload (called by the worker)."""
+    run = db.get(m.AnalysisRun, run_id)
+    biz = db.get(m.Business, run.business_id)
+    docs = db.scalars(select(m.Document)
+                      .join(m.AnalysisDocument, m.AnalysisDocument.document_id == m.Document.id)
+                      .where(m.AnalysisDocument.analysis_run_id == run.id)
+                      .order_by(m.Document.original_filename)).all()
+    rejected = [Rejected(**r) for r in (run.rejected_files or [])]
+    source_label = run.source_label
+    run.progress_done = 0
+    _stage(db, run, "extracting")
+
+    paths = [d.storage_path for d in docs]  # read in this thread: sessions aren't thread-safe
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        blobs = list(pool.map(storage.download, paths))
+    accepted: list[tuple[m.Document, Incoming]] = []
     records: list[Record] = []
-    for doc, it in accepted:
+    for doc, data in zip(docs, blobs):
+        it = Incoming(doc.original_filename, data, doc.file_extension, doc.mime_type, doc.sha256)
+        accepted.append((doc, it))
         ex = _extract(doc, it, biz.currency_code)
         doc.document_type = ex.document_type
         doc.page_count = ex.page_count
@@ -251,6 +287,10 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
                          "classification_reason": ex.classification_reason,
                          "extraction_version": EXTRACTION_VERSION, **ex.metadata}
         records += ex.records
+        run.progress_done += 1
+        if run.progress_done % 5 == 0 or run.progress_done == len(docs):
+            _stage(db, run, "extracting")
+    _stage(db, run, "reconciling")
 
     prior_rows = db.execute(
         select(m.Invoice.id, m.Invoice.invoice_number, m.Invoice.supplier_name,
@@ -330,6 +370,7 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
         run.status = "completed_with_warnings"
     else:
         run.status = "completed"
+    run.stage = run.status
     run.completed_at = _now()
     run.warnings = doc_warnings[:200]
     run.feature_schema_version = ml.get("feature_schema_version")
@@ -338,13 +379,28 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
                       title=source_label or f"Analysis {run.created_at or _now():%Y-%m-%d}",
                       summary=summary)
     db.add(report)
-    if not accepted and rejected and all(r.code == "DUPLICATE_FILE" for r in rejected):
-        db.rollback()  # the endpoint answers 409; an all-duplicate attempt is not a run
-        return run, report, accepted, rejected
     db.commit()
     log.info("run_complete run=%s docs=%d findings=%d status=%s", run.id, len(accepted),
              len(findings), run.status)
-    return run, report, accepted, rejected
+    return report
+
+
+def fail_run(db: Session, run_id: uuid.UUID, message: str) -> None:
+    """Terminal failure: keep the run and give the user a report that says what happened."""
+    db.rollback()
+    run = db.get(m.AnalysisRun, run_id)
+    run.status, run.stage = "failed", "failed"
+    run.error_summary = message
+    run.completed_at = _now()
+    if db.scalar(select(m.Report.id).where(m.Report.analysis_run_id == run.id)) is None:
+        db.add(m.Report(firm_id=run.firm_id, business_id=run.business_id,
+                        analysis_run_id=run.id, status="failed",
+                        title=run.source_label or "Analysis failed",
+                        summary={"documents_processed": 0,
+                                 "rejected_files": run.rejected_files or [],
+                                 "limitations": LIMITATIONS,
+                                 "data_quality_warnings": [message]}))
+    db.commit()
 
 
 def _period(records: list[Record]) -> dict:

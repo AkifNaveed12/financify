@@ -241,7 +241,8 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
     link_credit_notes(records, known_inv)
     results = evaluate(records, [(num, sup, fn) for _, num, sup, _, fn in prior_rows])
 
-    for r in records:
+    # invoices first: credit notes may reference them by FK
+    for r in sorted(records, key=lambda r: r.kind != "invoice"):
         _persist_record(db, r, run, biz)
     db.flush()
     rule_ids = _sync_rule_catalog(db)

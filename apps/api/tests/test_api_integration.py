@@ -85,9 +85,10 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
 
     inv31 = (FX / "INV-2026-27-00031.pdf").read_bytes()
     cn03 = (FX / "CN-2026-27-00003.pdf").read_bytes()
-    files = [("files", ("INV-2026-27-00031.pdf", inv31, "application/pdf")),
-             ("files", ("batch.zip", _zip({"CN-2026-27-00003.pdf": cn03,
+    # credit note arrives before its invoice: persistence order must not depend on input order
+    files = [("files", ("batch.zip", _zip({"CN-2026-27-00003.pdf": cn03,
                                            "../evil.pdf": cn03}), "application/zip")),
+             ("files", ("INV-2026-27-00031.pdf", inv31, "application/pdf")),
              ("files", ("notes.txt", b"hello", "text/plain"))]
     r = client.post("/api/v1/uploads", data={"business_id": biz}, files=files)
     assert r.status_code == 200, r.text

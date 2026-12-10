@@ -102,3 +102,8 @@ def test_urdu_summary_validation():
     assert problem == "unsupported verdict language"
     _, problem = _validate_summary('{"summary":"کریডিٹ نوٹ","key_points":[]}', facts, "ur")
     assert problem == "text contains letters from another script"  # stray Bengali letter
+    _, problem = _validate_summary('{"summary":"کری crédito نوٹس","key_points":[]}', facts, "ur")
+    assert problem == "text contains letters from another script"  # leaked Spanish word
+    ids = '{"summary":"INV-0019 اور DEMO-03 کی شیٹ","key_points":[]}'
+    ok, _ = _validate_summary(ids, {"issue": "INV-0019", "business": "DEMO-03"}, "ur")
+    assert ok is not None  # plain Latin identifiers are fine

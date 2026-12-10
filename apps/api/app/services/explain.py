@@ -51,8 +51,10 @@ LANG_RULE = {
 }
 
 
-# Devanagari..Sinhala blocks: a model writing Urdu sometimes leaks letters from these scripts.
-_INDIC = re.compile(r"[\u0900-\u0DFF]")
+# A model writing Urdu sometimes leaks letters from other scripts: Indic (Devanagari..Sinhala)
+# or accented Latin from another language (e.g. "crédito"). Plain ASCII stays allowed, since
+# invoice numbers, business codes, PKR and sheet names are legitimately Latin.
+_INDIC = re.compile(r"[\u0900-\u0DFF\u00C0-\u024F]")
 
 
 def _script_problem(text: str, language: str) -> str | None:

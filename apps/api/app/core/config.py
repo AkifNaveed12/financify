@@ -50,7 +50,9 @@ class Settings(BaseSettings):
     gemini_api_key: str = Field("", validation_alias=AliasChoices("GEMINI_API_KEY",
                                                                    "GEMINI_AI_KEY"))
     gemini_model: str = "gemini-flash-latest"
-    gemini_fallback_model: str = "gemini-flash-lite-latest"  # used when the primary is busy
+    # Tried in order when the primary is busy or out of quota (quotas are per model).
+    gemini_fallback_models: str = ("gemini-3.5-flash,gemini-3.6-flash,gemini-flash-lite-latest,"
+                                   "gemini-3.5-flash-lite")
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     llm_primary: str = "gemini"

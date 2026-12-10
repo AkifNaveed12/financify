@@ -47,7 +47,11 @@ LANG_RULE = {
     "ur": ("\nLANGUAGE: Write every text field in Urdu, in Urdu script, in plain professional "
            "language for an accountant. Keep invoice numbers, business codes, dates, currency "
            "codes (PKR) and every number exactly as written in the input, using Western digits "
-           "0-9. Do not translate identifiers."),
+           "0-9. Do not translate identifiers. Use these Urdu spellings for accounting terms "
+           "(write them exactly, in Urdu script only): credit note = کریڈٹ نوٹ, credit = "
+           "کریڈٹ, invoice = انوائس, tax = ٹیکس, input tax = ان پٹ ٹیکس, output tax = آؤٹ پٹ "
+           "ٹیکس, sales tax = سیلز ٹیکس, total = کل رقم, subtotal = ذیلی میزان, discount = "
+           "رعایت, payment = ادائیگی, balance = بقایا, sheet = شیٹ, row = قطار, check = جانچ."),
 }
 
 
@@ -142,7 +146,9 @@ def _post(url, body, headers, timeout) -> httpx.Response:
         raise ProviderError("timeout", True)
     except httpx.HTTPError:
         raise ProviderError("network", True)
-    if r.status_code == 429 or r.status_code >= 500:
+    if r.status_code == 429:  # quota used up: retrying the same model only adds delay
+        raise ProviderError("http 429", False)
+    if r.status_code >= 500:
         raise ProviderError(f"http {r.status_code}", True)
     if r.status_code >= 400:  # auth / bad model / bad request: fix config, don't retry
         raise ProviderError(f"http {r.status_code}", False)
@@ -154,9 +160,9 @@ def providers() -> list[Provider]:
     out: list[Provider] = []
     if s.gemini_api_key:
         out.append(GeminiProvider(s.gemini_api_key, s.gemini_model, s.llm_timeout_s))
-        if s.gemini_fallback_model and s.gemini_fallback_model != s.gemini_model:
-            out.append(GeminiProvider(s.gemini_api_key, s.gemini_fallback_model,
-                                      s.llm_timeout_s))
+        for model in dict.fromkeys(x.strip() for x in s.gemini_fallback_models.split(",")):
+            if model and model != s.gemini_model:
+                out.append(GeminiProvider(s.gemini_api_key, model, s.llm_timeout_s))
     if s.groq_api_key:
         out.append(GroqProvider(s.groq_api_key, s.groq_model, s.llm_timeout_s))
     out.sort(key=lambda p: p.name != s.llm_primary)  # stable: primary model stays first

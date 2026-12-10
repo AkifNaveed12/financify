@@ -118,6 +118,8 @@ def test_full_flow_and_tenant_isolation(env, monkeypatch):
     r = client.post("/api/v1/uploads", data={"business_id": biz},
                     files=[("files", ("again.pdf", inv31, "application/pdf"))])
     assert r.status_code == 409 and r.json()["error"]["code"] == "DUPLICATE_UPLOAD"
+    reps = client.get("/api/v1/reports", params={"business_id": biz}).json()["data"]
+    assert len(reps) == 1, "a rejected duplicate upload must not create a report"
 
     # a tampered invoice in a CSV produces persisted, traceable findings
     csv = (b"Invoice #,Type,Date,Due Date,Customer,net_pkr,tax_pkr,total_pkr,balance_due_pkr\n"

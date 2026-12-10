@@ -1,3 +1,4 @@
+
 """Synchronous upload-to-report pipeline (architecture.md §4.2, sync MVP per §7.3).
 
 One analysis_run per upload. Ordering: validate -> store -> extract -> normalize -> rules ->
@@ -5,6 +6,7 @@ One analysis_run per upload. Ordering: validate -> store -> extract -> normalize
 """
 import logging
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -45,7 +47,12 @@ def _extract(doc: m.Document, item: Incoming, default_ccy: str) -> Extraction:
     return extract_tabular(item.data, item.filename, key, s.max_sheet_rows, default_ccy)
 
 
+_RULE_IDS: dict[str, uuid.UUID] = {}
+
+
 def _sync_rule_catalog(db: Session) -> dict[str, uuid.UUID]:
+    if len(_RULE_IDS) == len(CATALOG):  # catalog is static per deploy; ids never change
+        return _RULE_IDS
     ids: dict[str, uuid.UUID] = {}
     for rd in CATALOG.values():
         rule = db.scalar(select(m.Rule).where(m.Rule.rule_code == rd.rule_id))
@@ -64,10 +71,11 @@ def _sync_rule_catalog(db: Session) -> dict[str, uuid.UUID]:
             db.add(rv)
             db.flush()
         ids[rd.rule_id] = rv.id
+    _RULE_IDS.update(ids)
     return ids
 
 
-def _persist_record(db: Session, r: Record, run: m.AnalysisRun, biz: m.Business):
+def _persist_record(st: list[list], r: Record, run: m.AnalysisRun, biz: m.Business):
     common = dict(id=r.id, firm_id=biz.firm_id, business_id=biz.id,
                   document_id=uuid.UUID(r.document_key), analysis_run_id=run.id,
                   currency_code=r.currency or biz.currency_code)
@@ -77,7 +85,7 @@ def _persist_record(db: Session, r: Record, run: m.AnalysisRun, biz: m.Business)
                                 "amount": str(a) if a is not None else None}
                                for n, d, a in r.credits_applied]}
     if r.kind == "credit_note":
-        db.add(m.CreditNote(**common, related_invoice_id=r.related_invoice_id,
+        st[1].append(m.CreditNote(**common, related_invoice_id=r.related_invoice_id,
                             related_invoice_reference=r.related_invoice_number,
                             credit_note_number=r.number, supplier_name=r.supplier_name,
                             customer_name=r.customer_name, issue_date=r.issue_date,
@@ -88,7 +96,7 @@ def _persist_record(db: Session, r: Record, run: m.AnalysisRun, biz: m.Business)
                                                   "source_row": r.source_row,
                                                   "lines": [_line_json(ln) for ln in r.lines]}))
         return
-    db.add(m.Invoice(**common, invoice_number=r.number, reference=r.reference,
+    st[0].append(m.Invoice(**common, invoice_number=r.number, reference=r.reference,
                      supplier_name=r.supplier_name, supplier_identifier=r.supplier_identifier,
                      customer_name=r.customer_name, customer_identifier=r.customer_identifier,
                      issue_date=r.issue_date, due_date=r.due_date, subtotal=r.subtotal,
@@ -96,23 +104,21 @@ def _persist_record(db: Session, r: Record, run: m.AnalysisRun, biz: m.Business)
                      amount_paid_reported=r.amount_paid, outstanding_reported=r.outstanding,
                      source_row=r.source_row, source_sheet=r.source_sheet,
                      status="needs_review" if r.warnings else "validated", raw_extraction=raw))
-    db.flush()
     for ln in r.lines:
-        db.add(m.InvoiceItem(firm_id=biz.firm_id, invoice_id=r.id, line_number=ln.line_number,
+        st[2].append(m.InvoiceItem(firm_id=biz.firm_id, invoice_id=r.id, line_number=ln.line_number,
                              description=ln.description, quantity=ln.quantity,
                              unit_price=ln.unit_price, discount_amount=ln.discount_amount,
                              taxable_amount=ln.net_amount, tax_rate=ln.tax_rate,
                              tax_amount=ln.tax_amount, line_total=ln.line_total,
                              source_page=ln.source_page, source_row=ln.source_row))
     for p in r.payments:
-        pay = m.Payment(firm_id=biz.firm_id, business_id=biz.id,
+        pay = m.Payment(id=uuid.uuid4(), firm_id=biz.firm_id, business_id=biz.id,
                         document_id=uuid.UUID(r.document_key), payment_date=p.payment_date,
                         currency_code=p.currency, amount=p.amount, payment_method=p.method,
                         counterparty=r.customer_name, status="allocated",
                         external_reference=r.number)
-        db.add(pay)
-        db.flush()
-        db.add(m.PaymentAllocation(firm_id=biz.firm_id, payment_id=pay.id, invoice_id=r.id,
+        st[2].append(pay)
+        st[3].append(m.PaymentAllocation(firm_id=biz.firm_id, payment_id=pay.id, invoice_id=r.id,
                                    allocated_amount=p.amount, allocation_date=p.payment_date,
                                    allocation_method="source_document"))
 
@@ -122,12 +128,13 @@ def _line_json(ln) -> dict:
             if k != "raw"}
 
 
-def _persist_finding(db: Session, res: Result, run, biz, rule_ids, docs_by_id) -> m.Finding:
+def _persist_finding(db: Session, res: Result, run, biz, rule_ids, docs_by_id,
+                     evidence: list) -> m.Finding:
     r = res.record
     rd = res.rule
     doc_id = uuid.UUID(r.document_key) if r else None
     f = m.Finding(
-        firm_id=biz.firm_id, business_id=biz.id, analysis_run_id=run.id,
+        id=uuid.uuid4(), firm_id=biz.firm_id, business_id=biz.id, analysis_run_id=run.id,
         source_type="deterministic_rule", category=rd.category, severity=rd.severity,
         title=res.title or rd.name, summary=res.summary, rule_version_id=rule_ids[rd.rule_id],
         document_id=doc_id,
@@ -142,10 +149,9 @@ def _persist_finding(db: Session, res: Result, run, biz, rule_ids, docs_by_id) -
                  "calculation": {"expected": _s(res.expected), "observed": _s(res.observed),
                                  "difference": _s(res.difference)}})
     db.add(f)
-    db.flush()
     for rec in [r] + res.related if r else []:
         doc = docs_by_id.get(rec.document_key)
-        db.add(m.FindingEvidence(
+        evidence.append(m.FindingEvidence(
             finding_id=f.id, document_id=uuid.UUID(rec.document_key),
             evidence_type="source_record", field_name=None, source_page=rec.source_page,
             source_sheet=rec.source_sheet, source_row=rec.source_row,
@@ -190,6 +196,7 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
 
     known = set(db.scalars(select(m.Document.sha256).where(m.Document.firm_id == biz.firm_id,
                                                            m.Document.business_id == biz.id)))
+    uploads: list[tuple[str, bytes, str]] = []
     for it in items:
         if it.sha256 in known:
             rejected.append(Rejected(it.filename, "DUPLICATE_FILE",
@@ -199,7 +206,7 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
         known.add(it.sha256)
         doc_id = uuid.uuid4()
         path = f"firms/{biz.firm_id}/businesses/{biz.id}/documents/{doc_id}/original{it.ext}"
-        storage.upload(path, it.data, it.mime)
+        uploads.append((path, it.data, it.mime))
         # shortcut: a failure after this point leaves an orphan object in private storage;
         # add a cleanup sweep when uploads become async.
         doc = m.Document(id=doc_id, firm_id=biz.firm_id, business_id=biz.id,
@@ -209,9 +216,12 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
                          file_extension=it.ext, file_size_bytes=len(it.data), sha256=it.sha256,
                          processing_status="processing", metadata_={})
         db.add(doc)
-        db.flush()
-        db.add(m.AnalysisDocument(analysis_run_id=run.id, document_id=doc.id))
         accepted.append((doc, it))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda u: storage.upload(*u), uploads))
+    db.flush()
+    db.add_all([m.AnalysisDocument(analysis_run_id=run.id, document_id=d.id)
+                for d, _ in accepted])
 
     records: list[Record] = []
     for doc, it in accepted:
@@ -242,17 +252,23 @@ def run_upload(db: Session, p: Principal, biz: m.Business, files: list[tuple[str
     results = evaluate(records, [(num, sup, fn) for _, num, sup, _, fn in prior_rows])
 
     # invoices first: credit notes may reference them by FK
-    for r in sorted(records, key=lambda r: r.kind != "invoice"):
-        _persist_record(db, r, run, biz)
-    db.flush()
+    st: list[list] = [[], [], [], []]
+    for r in records:
+        _persist_record(st, r, run, biz)
+    for stage in st:  # one batched flush per FK level instead of one per row
+        db.add_all(stage)
+        db.flush()
     rule_ids = _sync_rule_catalog(db)
     docs_by_id = {str(d.id): d for d, _ in accepted}
     seen_fp: set[str] = set()
     findings = []
+    evidence: list = []
     for res in results:
         if res.status in ("failed", "needs_review") and res.fingerprint() not in seen_fp:
             seen_fp.add(res.fingerprint())
-            findings.append(_persist_finding(db, res, run, biz, rule_ids, docs_by_id))
+            findings.append(_persist_finding(db, res, run, biz, rule_ids, docs_by_id, evidence))
+    db.flush()
+    db.add_all(evidence)
 
     from app.services.ml import score_run  # local import: keeps ML optional at import time
     ml = score_run(db, run, biz)
